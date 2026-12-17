@@ -104,7 +104,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Notes |
 |---|---|---|
-| `@galaxy-stack/orbit-cli` | 0.1.16 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
+| `@galaxy-stack/orbit-cli` | 0.1.17 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
 | `@galaxy-stack/orbit-mcp` | 0.4.3 | stdio MCP server + skill; see [MCP](/packages/mcp) |
 
 ## Release & publishing
