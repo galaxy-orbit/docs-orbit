@@ -36,7 +36,7 @@ export class AppModule {}
 `DatabaseModule.forRoot(options)` nhận `{ type, url?, host?, port?, database?, username?, password?, ssl?, pool?, logging?, isGlobal? }`. `DatabaseModule.forRootAsync({ useFactory, inject?, imports?, isGlobal? })` cũng có sẵn. Module cung cấp `DATA_SOURCE` (một `BunDataSource`) và alias `BunDataSource`.
 
 ::: info Phạm vi test
-Unit test kiểm tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`). **Test PostgreSQL/MySQL/MongoDB/LibSQL với server thật chưa nằm trong bộ mặc định** — hãy chạy thử các truy vấn bạn phụ thuộc trên database của bạn trước khi lên production.
+Unit test kiểm tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`). Bộ live (`packages/database/src/datasource/datasource-live.test.ts`) chạy round-trip thật với PostgreSQL, MySQL, LibSQL và MongoDB khi đặt `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (SQLite/LibSQL local file luôn chạy) và tự bỏ qua nếu thiếu — xem [@galaxy-stack/orbit-database](/vi/packages/database#test-tich-hop-live).
 
 ## Định nghĩa Schema
 

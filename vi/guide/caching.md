@@ -49,7 +49,7 @@ export class AppModule {}
 `RedisStore` dùng parser RESP2 tăng dần (an toàn khi phân mảnh/gộp gói), chạy `AUTH`/`SELECT` khi kết nối, gắn `keyPrefix` cho mọi lệnh, bỏ prefix khi trả `keys()`, và nhận `commandTimeoutMs?` (mặc định 5000). `MemoryStore` hỗ trợ `max` (LRU) và glob `keys()` `*`/`?` với ký tự regex coi là literal, kèm `cleanup()`/`size()`.
 
 ::: info Test Redis live
-`RedisStore` được unit test trên socket RESP giả; bộ test Redis thật chưa nằm trong lần chạy test mặc định. Hãy kiểm `RedisStore` với Redis của bạn trước khi dùng production.
+`RedisStore` được unit test trên socket RESP giả **và** có khối test Redis thật trong `packages/cache/src/stores/redis.store.test.ts`. Khối live tự bỏ qua khi Redis không truy cập được (gate TCP PING nhanh), mặc định dùng `redis://127.0.0.1:6379/15` (db 15 dành riêng, không `FLUSHDB`, prefix riêng mỗi lần chạy, chỉ xoá key của chính nó), đổi được bằng `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`; `ORBIT_TEST_REDIS=0` ép bỏ qua và `ORBIT_TEST_REDIS=1` ép bật cho server cần AUTH. `RedisStore` có thêm `ping()` và chống socket cũ sau khi kết nối lại.
 
 ## Sử dụng dịch vụ bộ nhớ đệm
 

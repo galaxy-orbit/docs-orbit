@@ -12,14 +12,14 @@ bun add @galaxy-stack/orbit-database drizzle-orm
 
 | Cơ sở dữ liệu | Driver |
 |---------------|--------|
-| PostgreSQL | `drizzle-orm/node-postgres` hoặc `drizzle-orm/postgres-js` |
-| MySQL | `drizzle-orm/mysql2` |
-| SQLite | `drizzle-orm/bun-sqlite` (SQLite gốc của Bun) |
-| LibSQL | `drizzle-orm/libsql` |
-| MongoDB | Driver gốc |
+| PostgreSQL | `drizzle-orm/node-postgres` (`pg`, đã test live) hoặc `drizzle-orm/postgres-js` (fallback, chưa test) |
+| MySQL | `drizzle-orm/mysql2` (`mysql2`, đã test live; không có `RETURNING`) |
+| SQLite | `drizzle-orm/bun-sqlite` (SQLite gốc của Bun, đã test) |
+| LibSQL | `drizzle-orm/libsql` (`@libsql/client`; local `file:` đã test, remote/Turso chưa test) |
+| MongoDB | Driver `mongodb` gốc — chỉ quản lý lifecycle kết nối; không có Drizzle repository/raw SQL/transaction |
 
 ::: info Phạm vi test
-Unit test chạy tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`). Test PostgreSQL/MySQL/LibSQL/MongoDB với server thật chưa nằm trong bộ mặc định — hãy kiểm hành vi riêng của driver trên database của bạn trước khi lên production.
+Unit test chạy tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`); bộ live trong `packages/database/src/datasource/datasource-live.test.ts` chạy round-trip thật với PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL và MongoDB khi đặt biến môi trường tương ứng, và tự bỏ qua nếu thiếu (SQLite/LibSQL local file luôn chạy). Xem [Test tích hợp live](#test-tich-hop-live).
 :::
 
 ## Thiết lập
@@ -239,6 +239,49 @@ const rows = await this.dataSource.query<{ total: number; date: string }>(
    ORDER BY date DESC`,
 );
 ```
+
+## Test tích hợp live
+
+`packages/database/src/datasource/datasource-live.test.ts` chạy round-trip thật với từng driver và **tự bỏ qua** khi chưa cấu hình server; SQLite local và LibSQL `file:` local luôn chạy.
+
+```bash
+# Mặc định: unit test + SQLite + LibSQL local (PG/MySQL/Mongo bỏ qua)
+bun test packages/database/src
+
+# Bật toàn bộ service dev local (PG 55432, MySQL 33306, Mongo 27017)
+ORBIT_TEST_LIVE_DB=1 bun test packages/database/src/datasource/datasource-live.test.ts
+
+# Hoặc truyền URL thủ công
+ORBIT_TEST_PG_URL=postgres://orbit@127.0.0.1:55432/orbit_test \
+ORBIT_TEST_MYSQL_URL=mysql://root@127.0.0.1:33306/orbit_test \
+ORBIT_TEST_MONGO_URL=mongodb://127.0.0.1:27017 ORBIT_TEST_MONGO_DB=orbit_test \
+bun test packages/database/src/datasource/datasource-live.test.ts
+
+# LibSQL/Turso remote (tuỳ chọn; nếu không đặt sẽ dùng file local tạm)
+ORBIT_TEST_LIBSQL_URL=libsql://your-db.turso.io ORBIT_TEST_LIBSQL_AUTH_TOKEN=... \
+bun test packages/database/src/datasource/datasource-live.test.ts
+```
+
+| Biến môi trường | Ý nghĩa |
+|---|---|
+| `ORBIT_TEST_LIVE_DB=1` | Bật URL mặc định của môi trường dev local bên dưới |
+| `ORBIT_TEST_PG_URL` | URL PostgreSQL; bỏ qua nếu không đặt và `ORBIT_TEST_LIVE_DB` tắt |
+| `ORBIT_TEST_MYSQL_URL` | URL MySQL; cùng điều kiện |
+| `ORBIT_TEST_MONGO_URL` | URL MongoDB; cùng điều kiện |
+| `ORBIT_TEST_MONGO_DB` | Tên database MongoDB (mặc định `orbit_test`) |
+| `ORBIT_TEST_LIBSQL_URL` | URL LibSQL/Turso; bỏ trống → file local tạm |
+| `ORBIT_TEST_LIBSQL_AUTH_TOKEN` | Auth token cho LibSQL remote |
+
+URL mặc định khi `ORBIT_TEST_LIVE_DB=1`: `postgres://orbit@127.0.0.1:55432/orbit_test`, `mysql://root@127.0.0.1:33306/orbit_test`, `mongodb://127.0.0.1:27017`. Mỗi driver được probe với timeout ngắn nên service không chạy sẽ skip thay vì fail. Bảng/collection dùng tên duy nhất mỗi lần chạy và được drop sau đó; file tạm được xoá. Đã verify live: PostgreSQL 17 (`pg`), MySQL 9.6 (`mysql2`), MongoDB standalone, SQLite local, LibSQL local `file:`. Fallback `postgres` (postgres.js) chưa cài/verify.
+
+### Ghi chú driver
+
+- **Transaction** — SQLite/LibSQL dùng `BEGIN`/`COMMIT`/`ROLLBACK` tường minh với savepoint lồng nhau (callback async của Drizzle bun-sqlite không được await và không rollback); MySQL chạy trên connection lấy từ pool (Drizzle 0.29 sinh SQL `SET TRANSACTION`/`START TRANSACTION READ ONLY` không hợp lệ nên datasource tự mở transaction), hỗ trợ savepoint nhưng từ chối transaction read-only lồng nhau; PostgreSQL dùng transaction của Drizzle với savepoint lồng nhau. `tx.query()` luôn chạy trên connection của transaction, và `readOnly` được thực thi ở nơi engine hỗ trợ (SQLite/LibSQL `PRAGMA query_only`, MySQL `START TRANSACTION READ ONLY`, PostgreSQL `SET TRANSACTION READ ONLY`). `isolationLevel` được nhận nhưng bị bỏ qua trên SQLite/LibSQL.
+- **Repository CRUD** — PostgreSQL/SQLite/LibSQL dùng `RETURNING`; MySQL không có `RETURNING` nên `create()` dùng `insertId` + select-back (fallback select-back theo entity) và `update()` chạy rồi select lại row (row không đổi vẫn trả entity hiện tại). `delete()` trả về row có bị xoá hay không.
+- **Raw query** — `query(sql, params?)` chuẩn hoá kết quả theo driver (pg `Result`, MySQL `[rows, fields]`, libsql `{ rows }`, bun:sqlite mảng) và trả `[]` cho DML trên mọi driver (không có affected-row/insert id qua `query()`; dùng repository hoặc `getClient()`).
+- **MongoDB** — `BunDataSource` chỉ quản lý lifecycle kết nối (`getClient()`, `getDatabase()`); `getDrizzle()` trả `null` và `query()` / `getRepository()` / `transaction()` ném lỗi rõ ràng. Transaction cần replica set và `ClientSession` dùng trực tiếp. Tên database lấy từ pathname của URL (bỏ qua query; `options.database` thắng; fallback `app`).
+- **Lifecycle** — `initialize()` kiểm tra kết nối ngay với timeout (đổi bằng `pool.acquireTimeoutMs`), bọc lỗi driver kèm cause và đóng client tạo dở khi lỗi. `destroy()` await driver close, reset state và idempotent; datasource implement `onModuleDestroy()` / `onApplicationShutdown()` để `OrbitFactory.close()` đóng pool.
+- **Giá trị PostgreSQL** — `pg` trả `bigint`/`numeric` dạng string (mặc định của driver); tự parse nếu cần number.
 
 ## Xuất khẩu
 

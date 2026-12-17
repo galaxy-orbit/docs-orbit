@@ -186,19 +186,129 @@ export class NotificationResolver {
 
 ## Guard và Interceptor
 
-`GraphQLHandler` thực thi GraphQL trực tiếp, không chạy `@UseGuards()` / interceptor của core trên resolver — hãy kiểm soát quyền trong resolver hoặc qua factory `context`. `@UseGuards`/`@CurrentUser` (nếu dùng) import từ core/common/auth, không phải `orbit-graphql`:
+Guard và interceptor chạy cho **mọi field resolver** — query, mutation, `@ResolveField` và subscription — với cùng decorator và provider toàn cục như route HTTP. `@UseGuards` / `@UseInterceptors` import từ `@galaxy-stack/orbit-core` (hoặc `@galaxy-stack/orbit-common`), còn `@galaxy-stack/orbit-auth` / `@galaxy-stack/orbit-throttler` dùng nguyên trên resolver.
 
 ```typescript
-import { Resolver, Query, Context } from '@galaxy-stack/orbit-graphql';
+import { APP_GUARD } from '@galaxy-stack/orbit-core';
+import { AuthModule, JwtAuthGuard, Public, Roles, CurrentUser } from '@galaxy-stack/orbit-auth';
+import { Resolver, Query, Args } from '@galaxy-stack/orbit-graphql';
 
 @Resolver(() => User)
 export class UserResolver {
   @Query(() => User)
-  me(@Context() ctx: { request: Request; user?: User }) {
-    return ctx.user ?? null;
+  @Roles('admin')
+  user(@Args('id') id: string, @CurrentUser('sub') userId: string) {
+    return this.users.findById(id);
+  }
+
+  @Query(() => String)
+  @Public()
+  health() {
+    return 'ok';
+  }
+}
+
+// AppModule
+imports: [
+  GraphQLModule.forRoot({ resolvers: [UserResolver] }),
+  AuthModule.forRoot({ jwt: { secret: process.env.JWT_SECRET! } }),
+],
+providers: [{ provide: APP_GUARD, useExisting: JwtAuthGuard }],
+```
+
+Thứ tự thực thi cho một field:
+
+1. Provider `APP_GUARD` / `APP_INTERCEPTOR` (theo thứ tự thu thập; hỗ trợ nhiều provider)
+2. `app.useGlobalGuards()` / `app.useGlobalInterceptors()`
+3. Tùy chọn cấp module `GraphQLModule.forRoot({ guards, interceptors })` (instance, class hoặc token container)
+4. Decorator trên lớp resolver
+5. Decorator trên phương thức resolver
+
+Guard từ chối field bằng `Forbidden resource` (`FORBIDDEN`) hoặc ném `HttpException`; interceptor bọc lời gọi resolver (`next.handle()`) và có thể biến đổi kết quả. Mỗi guard/interceptor nhận `ExecutionContext` kiểu GraphQL: `getType()` là `'graphql'`, `getClass()` / `getHandler()` là lớp/phương thức resolver, `getRequest()` là `Request` HTTP, `getResponse()` là `OrbitResponse` theo request (header ghi vào đó được gộp vào response), `switchToRpc()` trả context GraphQL và `switchToWs()` trả tên field subscription.
+
+```typescript
+import { Throttle, SkipThrottle } from '@galaxy-stack/orbit-throttler';
+
+@Resolver()
+export class ProductResolver {
+  @Query(() => [Product])
+  @Throttle(20, 60) // 20 request / 60s cho field này
+  products() {
+    return this.products.findAll();
+  }
+
+  @Query(() => String)
+  @SkipThrottle()
+  ping() {
+    return 'pong';
   }
 }
 ```
+
+Header rate-limit (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`, `Retry-After`) được ghi lên response HTTP của GraphQL, và field bị chặn mang `extensions: { code: 'TOO_MANY_REQUESTS', statusCode: 429, retryAfter, throttler }`. Mỗi field được giới hạn độc lập (key gồm tên lớp và tên field resolver). Nhiều tier có tên (`throttlers: [...]`, `@Throttle({ short: { ... } })`, `@SkipThrottle({ short: true })`, limit dạng hàm, `keyGenerator`) cũng hoạt động trên field GraphQL — xem [Giới hạn tốc độ](/vi/guide/rate-limiting#nhieu-muc-gioi-han).
+
+### Lỗi, header và mã trạng thái
+
+Lỗi GraphQL vẫn trả **HTTP 200** với mảng `errors`. Lỗi từ guard/interceptor được chuẩn hóa vào `extensions`: `UnauthorizedException` → 401 `UNAUTHENTICATED`, `ForbiddenException` → 403 `FORBIDDEN`, `NotFoundException` → 404 `NOT_FOUND`, `ThrottlerException` → 429 `TOO_MANY_REQUESTS` (kèm `retryAfter` và `throttler`), các status khác thành `HTTP_418` / `PAYMENT_REQUIRED`… Lỗi `Error` thường do resolver ném không có `extensions`; lỗi đã có `extensions` (vd. `GraphQLError` với `code` tùy biến) được giữ nguyên. Về lan truyền lỗi: field `@Query` gốc mặc định non-null nên field gốc bị từ chối cho `data: null`; `@Field({ nullable: true })` hoặc root nullable cho dữ liệu một phần với field lỗi là `null`.
+
+Ghi của `@Res()` và `getResponse()` từ guard/interceptor được buffer rồi gộp vào response cuối (sau đó áp secure headers). `res.status()` / `res.json()` không thay thế envelope GraphQL.
+
+### Tham số
+
+Decorator tham số của Orbit/common hoạt động cạnh các decorator GraphQL (`@Args`, `@Context`, `@Parent`, `@Info`):
+
+| Decorator | Giá trị trên resolver |
+|---|---|
+| `@Req()` | `Request` HTTP |
+| `@Res()` | `OrbitResponse` theo request |
+| `@Headers()` / `@Headers('X-Foo')` | map header chữ thường / một header (không phân biệt hoa thường) |
+| `@Ip()` | IP đầu tiên trong `X-Forwarded-For`, nếu không có là `'unknown'` |
+| `@HostParam()` / `@HostParam('host')` | hostname của URL |
+| `@HostParam('hostname')` | header `Host` nếu có, nếu không là hostname URL |
+| `@HostParam('sub')` | nhãn đầu tiên của hostname URL |
+| `@Session()` | object session theo request (mới mỗi request; guard có thể seed) |
+| `@CurrentUser()` / `@CurrentUser('sub')` | payload JWT đã xác thực / một claim (package auth) |
+| `createParamDecorator(fn)` | `fn(data, executionContext)` với execution context GraphQL |
+
+`@Body()`, `@Query()`, `@Param()` và decorator file không có tương đương GraphQL — hãy dùng `@Args()`.
+
+### Subscription và thực thi thô
+
+Guard và interceptor cũng chạy khi subscription bắt đầu. `GraphQLWebSocketServer` / `createSubscriptionServer` nhận `onConnect`; hãy trả context có `request` để guard auth/throttler đọc được header:
+
+```typescript
+const ws = new GraphQLWebSocketServer({
+  schema: handler.getSchema(),
+  onConnect: (params: any) => ({
+    request: new Request('ws://localhost/graphql', {
+      headers: { authorization: params?.authorization ?? '' },
+    }),
+  }),
+});
+```
+
+Gọi thô `graphql({ schema, source, contextValue })` / `subscribe()` cũng chạy lớp enhancer: truyền `contextValue: { request }` (hoặc `{ request, user }`) để `APP_GUARD`, `guards` cấp module và `@UseGuards()` trên resolver được áp dụng. Không có request, guard auth từ chối với `No token provided`.
+
+### Resolver theo request
+
+Resolver inject `REQUEST` hoặc phụ thuộc provider `Scope.REQUEST` khiến handler thành request-scoped; `GraphQLHandler` khi đó tự resolve handler mới cho mỗi request. Gắn handler vào route controller để router mở request scope:
+
+```typescript
+import { Controller, Post, Req } from '@galaxy-stack/orbit-core';
+import type { GraphQLHandler } from '@galaxy-stack/orbit-graphql';
+
+@Controller('graphql')
+export class GraphQLController {
+  constructor(private readonly handler: GraphQLHandler) {}
+
+  @Post()
+  handle(@Req() request: Request) {
+    return this.handler.handle(request);
+  }
+}
+```
+
+Khi gọi handler từ middleware tùy biến, bọc trong `container.runWithRequestScope(async () => { container.setRequestValue(REQUEST, request); return handler.handle(request); })` để token `REQUEST` được gắn. Resolver request-scoped và `app.useGlobalGuards()` / `useGlobalInterceptors()` cho GraphQL cần `@galaxy-stack/orbit-core >= 0.3.1`; trên core cũ handler dùng instance resolve lúc khởi động (provider `APP_GUARD`, tùy chọn module, decorator lớp/phương thức, auth và throttler vẫn hoạt động).
 
 ## Schema Directive
 

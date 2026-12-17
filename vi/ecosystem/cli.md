@@ -55,7 +55,7 @@ Mỗi template ghi:
 - **graphql** — `src/main.ts`, `src/app.module.ts`, `src/app.resolver.ts`. Module dựng schema với `GraphQLModule.forRoot({ path: '/graphql', playground, introspection, security: { maxDepth: 10, maxComplexity: 1000, maxAliases: 30 }, resolvers: [AppResolver] })`; `main.ts` resolve `GraphQLHandler` từ container và chuyển request `/graphql` tới đó (GraphQLModule không tự mount HTTP). Playground và introspection bị tắt khi `NODE_ENV=production`.
 - **microservice** — `src/main.ts`, `src/app.module.ts`, `src/app.handler.ts`, `src/app.service.ts`. Import `@galaxy-stack/orbit-microservices-tcp` để đăng ký transport, tạo server TCP bằng `MicroserviceFactory.create({ transport: Transport.TCP, options })` và gắn `AppHandler`.
 
-Mọi template cũng ghi `package.json` (script `dev`, `start`, `build`, `test`), `tsconfig.json` (decorator + `emitDecoratorMetadata`), `.gitignore` và `README.md`. Dải phụ thuộc trong `package.json` được resolve từ registry (dist-tag `latest`) lúc tạo dự án với fallback cố định khi offline (trong CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`, `@galaxy-stack/orbit-graphql ^0.1.16`, `@galaxy-stack/orbit-microservices ^0.1.11`, `@galaxy-stack/orbit-microservices-tcp ^0.1.10`), nên dự án mới không bao giờ trỏ vào số phiên bản cũ.
+Mọi template cũng ghi `package.json` (script `dev`, `start`, `build`, `test`), `tsconfig.json` (decorator + `emitDecoratorMetadata`), `.gitignore` và `README.md`. Dải phụ thuộc trong `package.json` được resolve từ registry (dist-tag `latest`) lúc tạo dự án với fallback cố định khi offline (trong CLI 0.1.16: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`, `@galaxy-stack/orbit-graphql ^0.1.16`, `@galaxy-stack/orbit-microservices ^0.1.11`, `@galaxy-stack/orbit-microservices-tcp ^0.1.10`), nên dự án mới không bao giờ trỏ vào số phiên bản cũ.
 
 Bố cục dự án được tạo (template `api`):
 
@@ -96,7 +96,7 @@ Mỗi schematic được ghi thành `src/<kebab-name>/<kebab-name>.<schematic>.t
 - `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
 - `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-Template `filter` bảo vệ `catch()` bằng `instanceof HttpException` và trả `undefined` nếu không khớp, nên nó chọn lọc ngay cả khi core đang cài bỏ qua metadata `@Catch`. Spec sinh ra là test dựng tối giản (spec controller dùng service stub). File đã tồn tại không bao giờ bị ghi đè — bị bỏ qua với `SKIP <path> (already exists)`.
+Template `filter` bảo vệ `catch()` bằng `instanceof HttpException` và trả `undefined` nếu không khớp, nên nó chọn lọc ngay cả khi core đang cài bỏ qua metadata `@Catch`. Spec sinh ra là test dựng tối giản (spec controller dùng service stub, spec resolver stub service được inject). File đã tồn tại không bao giờ bị ghi đè — bị bỏ qua với `SKIP <path> (already exists)`.
 
 ### Tùy chọn
 
@@ -254,6 +254,6 @@ Xem [Hướng dẫn di chuyển](/vi/guide/migration) để biết thêm chi ti�
 
 ## Phát hành & yêu cầu
 
-`@galaxy-stack/orbit-cli` nằm ở repository riêng [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli) (dòng hiện tại **0.1.14**): push lên `main` sẽ chạy `.github/workflows/publish.yml`, version changeset đang chờ (`bunx changeset version`), commit bump trở lại, rồi xuất bản bằng `bunx changeset publish` qua npm OIDC trusted publishing (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — không cần `NPM_TOKEN`. Monorepo `galaxy-orbit/packages` là workspace phát triển của các package framework và không phải nguồn phát hành CLI; xem [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) cho luồng phát hành package.
+`@galaxy-stack/orbit-cli` nằm ở repository riêng [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli) (dòng hiện tại **0.1.16**): push lên `main` sẽ chạy `.github/workflows/publish.yml`, version changeset đang chờ (`bunx changeset version`), commit bump trở lại, rồi xuất bản bằng `bunx changeset publish` qua npm OIDC trusted publishing (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — không cần `NPM_TOKEN`. Monorepo `galaxy-orbit/packages` là workspace phát triển của các package framework và không phải nguồn phát hành CLI; xem [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) cho luồng phát hành package.
 
 Chỉ Bun — CLI và mọi dự án được tạo đều nhắm tới Bun. Bộ benchmark nằm trong [repo orbit-cli](https://github.com/galaxy-orbit/orbit-cli) (`benchmarks/`) và không thuộc package CLI phát hành.

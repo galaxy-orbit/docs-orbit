@@ -29,7 +29,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Role |
 |---|---|---|
-| `@galaxy-stack/orbit-core` | 0.3.0 | Application factory (`OrbitFactory`/`BunFactory`), DI container, module compiler, router, execution pipeline, HTTP decorators, resilience/cluster helpers |
+| `@galaxy-stack/orbit-core` | 0.3.1 | Application factory (`OrbitFactory`/`BunFactory`), DI container, module compiler, router, execution pipeline, HTTP decorators, resilience/cluster helpers |
 | `@galaxy-stack/orbit-common` | 0.2.0 | Shared decorators, exceptions, pipes, execution contracts, security-header helpers (re-exported by core) |
 | `@galaxy-stack/orbit-config` | 0.1.11 | `ConfigModule`/`ConfigService`, .env loading, profiles, namespaces, Zod validation |
 | `@galaxy-stack/orbit-validation` | 0.1.12 | Zod validation pipes and transform decorators |
@@ -41,8 +41,8 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Role |
 |---|---|---|
-| `@galaxy-stack/orbit-database` | 0.1.11 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, Drizzle entities, transactions |
-| `@galaxy-stack/orbit-cache` | 0.1.11 | Memory/Redis cache, `CacheInterceptor`, `@Cacheable`-style decorators |
+| `@galaxy-stack/orbit-database` | 0.1.12 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, Drizzle entities, transactions |
+| `@galaxy-stack/orbit-cache` | 0.1.12 | Memory/Redis cache, `CacheInterceptor`, `@Cacheable`-style decorators |
 | `@galaxy-stack/orbit-event-bus` | 0.7.2 | In-process event bus (`EventBusModule`, `@OnEvent`) |
 | `@galaxy-stack/orbit-queue` | 0.9.2 | Job queues (memory/Redis drivers) |
 | `@galaxy-stack/orbit-sse` | 0.6.2 | Server-Sent Events helper |
@@ -66,7 +66,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Role |
 |---|---|---|
-| `@galaxy-stack/orbit-graphql` | 0.1.16 | Code-first schema builder, `GraphQLHandler`, DataLoader, subscriptions, security limits |
+| `@galaxy-stack/orbit-graphql` | 0.1.17 | Code-first schema builder, `GraphQLHandler`, DataLoader, subscriptions, security limits |
 | `@galaxy-stack/orbit-graphql-federation` | 0.1.13 | Federation v2 subgraph helpers |
 | `@galaxy-stack/orbit-websockets` | 0.1.11 | Gateways, `@SubscribeMessage`, `BunWebSocketAdapter`, `WebSocketsModule` |
 
@@ -76,7 +76,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 |---|---|---|
 | `@galaxy-stack/orbit-auth` | 0.1.11 | JWT via `jose`, `JwtAuthGuard`, `CurrentUser`, password hashing with `Bun.password` |
 | `@galaxy-stack/orbit-security` | 0.1.11 | CSRF, sanitization pipes, API keys, crypto helpers, rate-limit primitives |
-| `@galaxy-stack/orbit-throttler` | 0.1.11 | `ThrottlerModule`, `ThrottlerGuard`, `@Throttle`, `@SkipThrottle`, Redis storage |
+| `@galaxy-stack/orbit-throttler` | 0.1.12 | `ThrottlerModule`, `ThrottlerGuard`, `@Throttle`, `@SkipThrottle`, Redis storage |
 
 ### Observability
 
@@ -104,7 +104,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Notes |
 |---|---|---|
-| `@galaxy-stack/orbit-cli` | 0.1.14 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
+| `@galaxy-stack/orbit-cli` | 0.1.16 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
 | `@galaxy-stack/orbit-mcp` | 0.4.2 | stdio MCP server + skill; see [MCP](/packages/mcp) |
 
 ## Release & publishing
@@ -143,10 +143,10 @@ Most of these are tracked in the packages repo ROADMAP (`packages/ROADMAP.md`, "
 - **HTTP compression is opt-in and whole-body** — core does not enable it by default; add `createCompressionMiddleware()` from `@galaxy-stack/orbit-compression` with `app.use()` (br/gzip/deflate, threshold, Vary). The middleware buffers the response before compressing, so there is no streaming compression for very large responses (use `CompressionStream` in a custom middleware); see [Compression](/packages/compression).
 - **`forwardRef()` only for module imports** — constructor-level circular provider dependencies throw `Circular dependency detected: A -> B -> A`.
 - **Inline parameter pipes require a field name first** — parameter decorators take `(data?, ...pipes)`, so write `@Body('field', pipe)` or `@UsePipes(...)` instead of `@Body(pipe)`.
-- **Not everything in the README roadmap is wire-complete** — e.g. GraphQL `@UseGuards` does not run inside `GraphQLHandler`; authenticate in the GraphQL context / `onConnect` or filters.
-- **Throttler limits are single-tier** — named/multiple throttlers (`throttlers: [...]`), a `@Throttle` `keyGenerator` option and function-valued `limit`/`ttl` are not implemented; use one module-wide `{ limit, ttl }` with per-route `@Throttle` overrides plus `getTracker`/`skipIf`, or subclass `ThrottlerGuard`.
+- **GraphQL guards and interceptors run inside `GraphQLHandler`** (since `orbit-graphql` 0.1.17, with `orbit-core >= 0.3.1` for imperative app globals and request-scoped resolvers) — `APP_GUARD`/`APP_INTERCEPTOR`, `app.useGlobal*()`, module `guards`/`interceptors`, resolver `@UseGuards()`/`@UseInterceptors()` and Orbit parameter decorators apply to queries, mutations, `@ResolveField` and subscriptions. GraphQL failures still answer HTTP 200 with an `errors` array; see [GraphQL guards and interceptors](/guide/graphql#guards-and-interceptors).
+- **Throttler has no extra NestJS options** — named/multiple tiers (`throttlers: [...]`), `@Throttle` `keyGenerator`, per-tier `getTracker`/`skipIf`/`ignoreUserAgents`, `@SkipThrottle({ tier: true })` and function-valued `limit`/`ttl` are supported; `blockDuration`, IPv6 subnet prefixes and the array-form module shorthand are not. See [Rate limiting](/guide/rate-limiting#named-multiple-limits).
 - **Cache static keys are URL-scoped** — `@CacheKey('product')` on `GET /products/:id` stores under `product:GET:/products/1` (method + path + query); function keys are used verbatim. Contexts without a Web `Request` in `getArgs()` keep the legacy argument-hash suffix. When migrating from an earlier cache build, keys written under the old arg-hash suffix (`base:<hash>`) are not read by the URL-scoped lookup — flush or invalidate once after upgrading. See [Caching](/guide/caching) for details.
-- **Live database/Redis tests are not in the default suite** — unit tests cover SQLite in memory, fake RESP sockets and the Redis-throttler/cache command protocol; live Redis cache/throttler storage and Postgres/MySQL/MongoDB drivers are not yet exercised by the default test run.
+- **Live tests are opt-in and skip cleanly** — the default run covers SQLite in memory and fake RESP sockets; Redis cache/throttler storage live blocks run when a local Redis answers on `redis://127.0.0.1:6379/15` (auto-skip otherwise, `ORBIT_TEST_REDIS_URL` / `ORBIT_TEST_REDIS=0|1` overrides), and Postgres/MySQL/MongoDB/LibSQL live database tests are gated on `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (see [Database](/packages/database)).
 
 ## What to read next
 

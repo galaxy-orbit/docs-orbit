@@ -188,3 +188,7 @@ export class AuthController {
   }
 }
 ```
+
+`JwtAuthGuard`, `@Public()`, `@Roles()` và `@CurrentUser()` cũng hoạt động trên resolver và subscription GraphQL: đăng ký `{ provide: APP_GUARD, useExisting: JwtAuthGuard }` và gắn decorator trực tiếp lên resolver (xem [Guard và interceptor GraphQL](/vi/guide/graphql#guard-va-interceptor)). Với subscription WebSocket, trả context có `request` mang header Authorization từ `onConnect`.
+
+Xem [Phân quyền](/vi/guide/authorization) cho vai trò và quyền, và [@galaxy-stack/orbit-auth](/vi/packages/auth) cho API đầy đủ.

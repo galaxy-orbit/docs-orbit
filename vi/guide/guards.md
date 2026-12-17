@@ -206,4 +206,6 @@ export class UserController {
 
 Guard cũng có thể đặt header phản hồi qua `context.getResponse()` (`setHeader(name, value)` / `header(name, value)` trên `OrbitResponse` của từng request); các header đó được gộp vào response cuối, kể cả từ chối 401/403 và ngoại lệ ném ra (vd. header rate-limit và `Retry-After`).
 
+Guard cũng chạy cho resolver và subscription GraphQL — `APP_GUARD`, `app.useGlobalGuards()`, `guards` cấp module và `@UseGuards()` trên resolver được `GraphQLHandler` thực thi với `ExecutionContext` kiểu GraphQL (`getType() === 'graphql'`); xem [Guard và interceptor GraphQL](/vi/guide/graphql#guard-va-interceptor).
+
 Xem [api/pipeline-interfaces](/vi/api/pipeline-interfaces) cho hợp đồng `CanActivate` / `ExecutionContext`.

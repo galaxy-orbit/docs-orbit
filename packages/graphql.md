@@ -52,7 +52,7 @@ app.use(async (request, next) => {
 await app.listen();
 ```
 
-`GraphQLModuleOptions`: `path`, `playground`, `introspection`, `autoSchemaFile`, `sortSchema`, `secureHeaders` (default `true`), `security`, `context`, `formatError`, `resolvers`, `loaders`.
+`GraphQLModuleOptions`: `path`, `playground`, `introspection`, `autoSchemaFile`, `sortSchema`, `secureHeaders` (default `true`), `security`, `context`, `formatError`, `resolvers`, `loaders`, `guards`, `interceptors`.
 
 ## Object Types
 
@@ -300,11 +300,10 @@ For WebSocket subscriptions use `createSubscriptionServer({ schema, context?, on
 
 ## Context & Guards
 
-`@Context()` injects the per-request context created from `GraphQLModuleOptions.context`:
+`@Context()` injects the per-request context created from `GraphQLModuleOptions.context` (the handler adds `request`, `loaders` and a non-enumerable runtime handle; `user` from `AuthGuard` is available as `context.user`):
 
 ```typescript
 import { Resolver, Query, Context } from '@galaxy-stack/orbit-graphql';
-import { UseGuards } from '@galaxy-stack/orbit-core';
 
 @Resolver()
 export class SecureResolver {
@@ -315,7 +314,53 @@ export class SecureResolver {
 }
 ```
 
-`GraphQLHandler` executes GraphQL directly and does not run core `@UseGuards()` / interceptors — enforce authorization inside the resolver or via the `context` factory / `formatError` hooks.
+Guards and interceptors are **executed** for every resolver field (queries, mutations, `@ResolveField` and subscriptions), using the same decorators and global providers as HTTP routes:
+
+```typescript
+import { APP_GUARD, UseGuards, UseInterceptors } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, Public, Roles, CurrentUser } from '@galaxy-stack/orbit-auth';
+import { ThrottlerGuard, Throttle, SkipThrottle } from '@galaxy-stack/orbit-throttler';
+import { Resolver, Query, Args } from '@galaxy-stack/orbit-graphql';
+
+@Resolver(() => User)
+@UseInterceptors(LoggingInterceptor)
+export class UserResolver {
+  @Query(() => User)
+  @Roles('admin')
+  @Throttle(20, 60)
+  user(@Args('id') id: string, @CurrentUser('sub') sub: string) {
+    return this.users.findById(id);
+  }
+
+  @Query(() => String)
+  @Public()
+  @SkipThrottle()
+  health() {
+    return 'ok';
+  }
+}
+
+// AppModule providers: APP_GUARD `useExisting: JwtAuthGuard` and `useExisting: ThrottlerGuard`
+```
+
+Execution order per field: `APP_GUARD`/`APP_INTERCEPTOR` providers (collection order) → `app.useGlobalGuards()`/`useGlobalInterceptors()` → module `guards`/`interceptors` options → resolver class decorators → resolver method decorators. Guards returning `false` reject with `Forbidden resource`; `HttpException`-style errors map to GraphQL `extensions` (`code`, `statusCode`, plus `retryAfter`/`throttler` for rate limits). Resolver failures stay in the HTTP 200 `errors` envelope; root fields are non-null by default, so a rejected root field yields `data: null`, while nullable fields yield partial data.
+
+Every guard/interceptor gets a GraphQL `ExecutionContext`:
+
+| Member | GraphQL value |
+|---|---|
+| `getType()` | `'graphql'` |
+| `getClass()` / `getHandler()` | resolver class / resolver method |
+| `getRequest()` / `getResponse()` | HTTP `Request` / per-request `OrbitResponse` (headers merged into the response) |
+| `switchToHttp()` | `getRequest()`, `getResponse()`, `getNext()` |
+| `switchToRpc()` | `getData()` (root/args), `getContext()` (GraphQL context) |
+| `switchToWs()` | `getData()`, `getPattern()` (field name) |
+
+`GraphQLEnhancerRuntime` / `GraphQLExecutionContext` / `createGraphQLExecutionContext` / `resolveGraphQLEnhancerRuntime` / `enrichGraphQLError` / `normalizeGraphQLEnhancerError` / `graphQLStatusCodeToErrorCode` and `GRAPHQL_RUNTIME_KEY` are exported for advanced integrations and raw `graphql()` execution (the runtime is attached to the schema, so raw `graphql({ schema, source, contextValue: { request } })` and `subscribe()` also run `APP_GUARD`, module guards and resolver decorators; the WebSocket subscription server passes the connection context as `request`).
+
+Request-scoped resolvers: a resolver injecting `REQUEST` or depending on a `Scope.REQUEST` provider causes `GraphQLHandler` to resolve a fresh handler per request. Mount the handler on a controller route (`@Controller('graphql')` with `@Post()` forwarding to `handler.handle(request)`) so the router opens the request scope; from custom middleware wrap the call in `container.runWithRequestScope(...)` and `container.setRequestValue(REQUEST, request)`. Requires `@galaxy-stack/orbit-core >= 0.3.1` (older cores fall back to the startup-resolved handler and to startup-resolved app global enhancers).
+
+Orbit/common parameter decorators also resolve on resolvers: `@Req()`, `@Res()`, `@Headers()` / `@Headers('X-Foo')`, `@Ip()` (first `X-Forwarded-For`, else `'unknown'`), `@HostParam()` / `'host'` (URL hostname) / `'hostname'` (`Host` header) / `'sub'` (first hostname label), `@Session()` (per-request object) and `createParamDecorator()` (`(data, executionContext)`). `@CurrentUser()` resolves after guards run. `@Body`/`@Query`/`@Param` have no GraphQL equivalent — use `@Args()`.
 
 ### HTTP status codes
 
@@ -386,5 +431,17 @@ export {
   aliasLimit,
   blockIntrospection,
   GRAPHQL_SCHEMA,
+  GraphQLExecutionContext,
+  createGraphQLExecutionContext,
+  GraphQLEnhancerRuntime,
+  registerGraphQLRuntime,
+  getRegisteredGraphQLRuntime,
+  attachGraphQLRuntime,
+  resolveGraphQLEnhancerRuntime,
+  enrichGraphQLError,
+  normalizeGraphQLEnhancerError,
+  graphQLStatusCodeToErrorCode,
+  applyCommonParameterDecorators,
+  GRAPHQL_RUNTIME_KEY,
 };
 ```

@@ -36,7 +36,7 @@ export class AppModule {}
 `DatabaseModule.forRoot(options)` accepts `{ type, url?, host?, port?, database?, username?, password?, ssl?, pool?, logging?, isGlobal? }`. `DatabaseModule.forRootAsync({ useFactory, inject?, imports?, isGlobal? })` is also available. The module provides `DATA_SOURCE` (a `BunDataSource`) and the `BunDataSource` alias.
 
 ::: info Test coverage
-Unit tests exercise the repository layer against in-memory SQLite (`bun:sqlite`). **Live PostgreSQL/MySQL/MongoDB/LibSQL tests are not part of the default suite yet** — run the queries you depend on against your own database before shipping to production.
+Unit tests exercise the repository layer against in-memory SQLite (`bun:sqlite`). A live suite (`packages/database/src/datasource/datasource-live.test.ts`) runs real round-trips against PostgreSQL, MySQL, LibSQL and MongoDB when `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` are set (SQLite/LibSQL local files always run) and skips cleanly otherwise — see [@galaxy-stack/orbit-database](/packages/database#live-integration-tests).
 
 ## Defining Schema
 

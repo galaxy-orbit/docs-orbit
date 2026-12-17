@@ -12,14 +12,14 @@ bun add @galaxy-stack/orbit-database drizzle-orm
 
 | Database | Driver |
 |----------|--------|
-| PostgreSQL | `drizzle-orm/node-postgres` or `drizzle-orm/postgres-js` |
-| MySQL | `drizzle-orm/mysql2` |
-| SQLite | `drizzle-orm/bun-sqlite` (Bun native SQLite) |
-| LibSQL | `drizzle-orm/libsql` |
-| MongoDB | Native driver |
+| PostgreSQL | `drizzle-orm/node-postgres` (`pg`, tested live) or `drizzle-orm/postgres-js` (fallback, untested) |
+| MySQL | `drizzle-orm/mysql2` (`mysql2`, tested live; no `RETURNING`) |
+| SQLite | `drizzle-orm/bun-sqlite` (Bun native SQLite, tested) |
+| LibSQL | `drizzle-orm/libsql` (`@libsql/client`; local `file:` tested, remote/Turso untested) |
+| MongoDB | Native `mongodb` driver — connection lifecycle only; no Drizzle repositories/raw SQL/transactions |
 
 ::: info Test coverage
-Unit tests run the repository layer against in-memory SQLite (`bun:sqlite`). Live PostgreSQL/MySQL/LibSQL/MongoDB tests are not part of the default suite yet — validate driver-specific behaviour against your own database before production.
+Unit tests run the repository layer against in-memory SQLite (`bun:sqlite`); a live suite in `packages/database/src/datasource/datasource-live.test.ts` runs real round-trips against PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL and MongoDB when the matching environment variable is set, and skips cleanly otherwise (SQLite/LibSQL local files always run). See [Live integration tests](#live-integration-tests).
 :::
 
 ## Setup
@@ -239,6 +239,49 @@ const rows = await this.dataSource.query<{ total: number; date: string }>(
    ORDER BY date DESC`,
 );
 ```
+
+## Live integration tests
+
+`packages/database/src/datasource/datasource-live.test.ts` runs real round-trips against each driver and **skips cleanly** when its server is not configured; local SQLite and local LibSQL `file:` always run.
+
+```bash
+# Default: unit tests + SQLite + LibSQL local file (PG/MySQL/Mongo skipped)
+bun test packages/database/src
+
+# Enable all local dev services (PG 55432, MySQL 33306, Mongo 27017)
+ORBIT_TEST_LIVE_DB=1 bun test packages/database/src/datasource/datasource-live.test.ts
+
+# Or pass URLs explicitly
+ORBIT_TEST_PG_URL=postgres://orbit@127.0.0.1:55432/orbit_test \
+ORBIT_TEST_MYSQL_URL=mysql://root@127.0.0.1:33306/orbit_test \
+ORBIT_TEST_MONGO_URL=mongodb://127.0.0.1:27017 ORBIT_TEST_MONGO_DB=orbit_test \
+bun test packages/database/src/datasource/datasource-live.test.ts
+
+# Optional remote LibSQL/Turso (otherwise a temporary local file is used)
+ORBIT_TEST_LIBSQL_URL=libsql://your-db.turso.io ORBIT_TEST_LIBSQL_AUTH_TOKEN=... \
+bun test packages/database/src/datasource/datasource-live.test.ts
+```
+
+| Variable | Meaning |
+|---|---|
+| `ORBIT_TEST_LIVE_DB=1` | Enables the local dev defaults below |
+| `ORBIT_TEST_PG_URL` | PostgreSQL URL; skipped when unset and `ORBIT_TEST_LIVE_DB` is off |
+| `ORBIT_TEST_MYSQL_URL` | MySQL URL; same gating |
+| `ORBIT_TEST_MONGO_URL` | MongoDB URL; same gating |
+| `ORBIT_TEST_MONGO_DB` | MongoDB database name (default `orbit_test`) |
+| `ORBIT_TEST_LIBSQL_URL` | LibSQL/Turso URL; unset → temporary local file |
+| `ORBIT_TEST_LIBSQL_AUTH_TOKEN` | Auth token for remote LibSQL |
+
+Default URLs with `ORBIT_TEST_LIVE_DB=1`: `postgres://orbit@127.0.0.1:55432/orbit_test`, `mysql://root@127.0.0.1:33306/orbit_test`, `mongodb://127.0.0.1:27017`. Each driver is probed with a short timeout, so an unreachable service skips instead of failing. Tables/collections use unique per-run names and are dropped afterwards; temporary files are removed. Verified live: PostgreSQL 17 (`pg`), MySQL 9.6 (`mysql2`), MongoDB standalone, SQLite local file, LibSQL local `file:`. The `postgres` (postgres.js) fallback is not installed/verified.
+
+### Driver notes
+
+- **Transactions** — SQLite/LibSQL use explicit `BEGIN`/`COMMIT`/`ROLLBACK` with savepoint nesting (Drizzle's bun-sqlite async callback was not awaited and did not roll back); MySQL runs on a pooled connection (Drizzle 0.29 emits invalid `SET TRANSACTION`/`START TRANSACTION READ ONLY` there, so the datasource issues the transaction itself) and supports savepoints but rejects read-only nested transactions; PostgreSQL uses Drizzle's transaction with nested savepoints. `tx.query()` always runs on the transaction's connection, and `readOnly` is enforced where the engine supports it (SQLite/LibSQL `PRAGMA query_only`, MySQL `START TRANSACTION READ ONLY`, PostgreSQL `SET TRANSACTION READ ONLY`). `isolationLevel` is accepted but ignored on SQLite/LibSQL.
+- **Repository CRUD** — PostgreSQL/SQLite/LibSQL use `RETURNING`; MySQL has no `RETURNING`, so `create()` uses `insertId` + select-back (falling back to a select-back on the entity) and `update()` executes then re-selects the row (an unchanged row still returns the current entity). `delete()` returns whether a row was removed.
+- **Raw queries** — `query(sql, params?)` normalises driver result shapes (pg `Result`, MySQL `[rows, fields]`, libsql `{ rows }`, bun:sqlite arrays) and returns `[]` for DML on every driver (no affected-row count / insert id through `query()`; use repositories or `getClient()`).
+- **MongoDB** — `BunDataSource` only manages the connection lifecycle (`getClient()`, `getDatabase()`); `getDrizzle()` returns `null` and `query()` / `getRepository()` / `transaction()` throw explicit capability errors. Transactions require a replica set and a `ClientSession` used directly. The database name comes from the URL pathname (query parameters ignored; `options.database` wins; fallback `app`).
+- **Lifecycle** — `initialize()` performs an eager connectivity check with a timeout (override with `pool.acquireTimeoutMs`), wraps driver errors with their cause and closes a partially-created client on failure. `destroy()` awaits driver close, resets state and is idempotent; the datasource implements `onModuleDestroy()` / `onApplicationShutdown()` so `OrbitFactory.close()` closes pools.
+- **PostgreSQL values** — `pg` returns `bigint`/`numeric` as strings (driver default); parse them yourself if you need numbers.
 
 ## Exports
 

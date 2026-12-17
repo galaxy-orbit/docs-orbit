@@ -97,7 +97,20 @@ messageAdded(@Args('channelId') channelId: string) {
 }
 ```
 
-`filter(payload, variables, context, info)` runs for each payload; `resolve(payload, args, context, info)` transforms the payload. `@UseGuards` does not run inside `GraphQLHandler` — authenticate in `context` / `onConnect` or in `filter` (using `context.user`).
+`filter(payload, variables, context, info)` runs for each payload; `resolve(payload, args, context, info)` transforms the payload. Guards and interceptors run when the subscription starts (see [GraphQL guards and interceptors](/guide/graphql#guards-and-interceptors)): global `APP_GUARD` providers, module `guards`, resolver `@UseGuards()` and `@Throttle()` apply to subscription fields too. For WebSocket connections, return a context with a `request` from `onConnect` so auth/throttler guards can read the headers:
+
+```typescript
+const ws = new GraphQLWebSocketServer({
+  schema: handler.getSchema(),
+  onConnect: (params: any) => ({
+    request: new Request('ws://localhost/graphql', {
+      headers: { authorization: params?.authorization ?? '' },
+    }),
+  }),
+});
+```
+
+`filter` can still inspect `context.user` for per-payload filtering.
 
 ## Client Connection
 

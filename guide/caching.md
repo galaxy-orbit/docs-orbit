@@ -49,7 +49,7 @@ export class AppModule {}
 `RedisStore` uses an incremental RESP2 parser (fragmentation/coalescing safe), runs `AUTH`/`SELECT` on connect, applies `keyPrefix` to every command, strips it from `keys()` results, and accepts `commandTimeoutMs?` (default 5000). `MemoryStore` supports `max` (LRU) and `keys()` globs `*`/`?` with regex metacharacters treated literally, plus `cleanup()`/`size()`.
 
 ::: info Redis live tests
-`RedisStore` is unit-tested against a fake RESP socket; a live Redis test suite is not part of the default test run yet. Validate `RedisStore` against your Redis instance before relying on it in production.
+`RedisStore` is unit-tested against a fake RESP socket **and** by a live Redis block in `packages/cache/src/stores/redis.store.test.ts`. The live block auto-skips when Redis is unreachable (fast TCP PING gate), uses `redis://127.0.0.1:6379/15` by default (db 15 reserved, no `FLUSHDB`, unique per-run prefix, only its own keys deleted), and can be pointed elsewhere with `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`; `ORBIT_TEST_REDIS=0` force-skips and `ORBIT_TEST_REDIS=1` force-enables for AUTH servers. `RedisStore` now exposes `ping()` and guards against stale sockets after a reconnect.
 
 ## Using Cache Service
 

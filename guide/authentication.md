@@ -199,4 +199,6 @@ export class AuthController {
 }
 ```
 
+`JwtAuthGuard`, `@Public()`, `@Roles()` and `@CurrentUser()` also work on GraphQL resolvers and subscriptions: register `{ provide: APP_GUARD, useExisting: JwtAuthGuard }` and decorate resolvers directly (see [GraphQL guards and interceptors](/guide/graphql#guards-and-interceptors)). For WebSocket subscriptions, return a context with a `request` carrying the Authorization header from `onConnect`.
+
 See [Authorization](/guide/authorization) for roles and permissions, and [@galaxy-stack/orbit-auth](/packages/auth) for the full API.

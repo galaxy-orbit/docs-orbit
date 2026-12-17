@@ -33,7 +33,7 @@ export class AppModule {}
 
 `ThrottlerModule.forRoot(options)` / `ThrottlerModule.forRootAsync({ imports?, useFactory, inject? })` là module toàn cục, cung cấp/export `THROTTLER_OPTIONS`, `THROTTLER_STORAGE`, `THROTTLER_GUARD` và instance `ThrottlerGuard` đã cấu hình (`useExisting: ThrottlerGuard`). `ThrottlerGuard` là `@Injectable()` và inject `THROTTLER_OPTIONS` (`@Optional()`, mặc định `limit: 100`, `ttl: 60` nếu khởi tạo trần), nên `APP_GUARD` với `useClass: ThrottlerGuard` cũng hoạt động — `@UseGuards(ThrottlerGuard)` trên controller hoặc handler cũng vậy (resolve instance đã cấu hình của module).
 
-`ThrottlerModuleOptions`: `{ ttl (giây), limit, storage?, errorMessage?, ignoreUserAgents? (RegExp[]), skipIf? ((context) => boolean), getTracker? ((req) => string) }`.
+`ThrottlerModuleOptions`: `{ throttlers?, limit?, ttl?, storage?, errorMessage?, ignoreUserAgents? (RegExp[]), skipIf? ((context) => boolean), getTracker? ((req, context?) => string), keyGenerator? ((context, suffix?) => string) }`. Dùng dạng một tier `{ limit, ttl }` (ttl tính bằng giây) hoặc `throttlers: [...]` cho nhiều tier có tên.
 
 ### Tracker request trong Orbit
 
@@ -91,9 +91,36 @@ export class AuthController {
 }
 ```
 
-## Nhiều giới hạn — chưa được cài
+## Nhiều giới hạn
 
-Throttler có tên/nhiều throttler **không được hỗ trợ**: `throttlers: [...]`, tùy chọn `keyGenerator` cho `@Throttle` và `limit`/`ttl` dạng hàm không thuộc package này (`ThrottleOptions` là `{ limit?, ttl? }`). Mô hình được hỗ trợ là một `{ limit, ttl }` toàn module kèm override theo route bằng `@Throttle`, cộng tùy chọn cấp module `getTracker`/`skipIf` hoặc lớp con `ThrottlerGuard` override `generateKey`. Muốn nhiều tier, hãy viết guard tùy chỉnh hoặc kết hợp storage.
+`ThrottlerModule.forRoot({ throttlers: [{ name?, limit, ttl }, ...] })` thực thi nhiều tier cùng lúc. Mỗi entry cần đủ `limit` và `ttl` (giây); `name` mặc định `'default'`, phải duy nhất và khớp `[A-Za-z0-9_-]+`. Không kết hợp `throttlers` với `limit`/`ttl` cấp module. Tier được sắp theo `ttl` tăng dần (ttl dạng hàm xếp cuối) và đánh giá theo thứ tự đó; request bị từ chối ở tier đầu tiên vượt giới hạn, các tier sau không được đánh giá cho request đó.
+
+```typescript
+ThrottlerModule.forRoot({
+  throttlers: [
+    { name: 'short', ttl: 1, limit: 3 },
+    { name: 'medium', ttl: 60, limit: 100 },
+    { name: 'long', ttl: 3600, limit: 1000 },
+  ],
+})
+```
+
+`@Throttle` nhận map có tên để override từng tier (metadata class + method gộp theo tier, method thắng; tên không có trong cấu hình bị bỏ qua):
+
+```typescript
+@Throttle({
+  short: { limit: 3, ttl: 1 },
+  long: { limit: 10, ttl: 60 },
+})
+findAll() {}
+```
+
+- `@Throttle({ limit, ttl, keyGenerator?, getTracker?, skipIf?, ignoreUserAgents? })` / `@Throttle(limit, ttl)` dạng phẳng ghi đè tier `default`. Với cấu hình chỉ có tier tên (không có `default`), nó áp dụng cho mọi tier (`keyGenerator` nhận suffix của tier nên hãy đưa suffix vào key).
+- `@SkipThrottle()` / `@SkipThrottle(false)` bỏ qua mọi tier; `@SkipThrottle({ short: true })` bỏ qua riêng từng tier.
+- `keyGenerator(context, suffix?)` thay key dựa trên tracker; `suffix` là `undefined` với tier mặc định, ngược lại là tên tier. Key mặc định vẫn là `<Class>-<handler>-<tracker>` cho tier mặc định và thành `<Class>-<handler>-<tracker>-<tier>` cho tier có tên. `getTracker` nhận `(request, context)`. Thứ tự ưu tiên: decorator > tier > module. Key/tracker phải trả chuỗi không rỗng, nếu không guard sẽ ném lỗi.
+- `limit` / `ttl` có thể là hàm resolve theo request từ context (module options, tier, `@Throttle`): `(ctx) => number | Promise<number>`. Giá trị resolve được kiểm tra lúc request (`limit` hữu hạn `>= 0`, `ttl` hữu hạn `> 0` giây); giá trị sai ném lỗi mô tả rõ.
+- Cấu hình được kiểm tra ngay bởi `forRoot` và decorator (option lạ, giá trị không hữu hạn/âm, tên trùng/không hợp lệ, sai kiểu hook, `ignoreUserAgents` không phải RegExp). `normalizeThrottlerOptions` được export cho tooling.
+- Không gồm: `blockDuration`, IPv6 subnet prefix và dạng mảng ở cấp module.
 
 ## Tùy chọn Storage
 
@@ -116,12 +143,12 @@ ThrottlerModule.forRoot({
 });
 ```
 
-`ThrottlerRedisStorage` cài `ThrottlerStorage` (`increment(key, ttl)`, `get(key)`, `reset(key)`) qua TCP gốc của Bun với parser RESP2 tăng dần (an toàn khi đọc bị phân mảnh/gộp gói), chạy `AUTH`/`SELECT` khi kết nối và có timeout mỗi lệnh. Tùy chọn: `{ host?, port?, password?, db?, keyPrefix? (mặc định 'throttler:'), url? ('redis://[:password@]host:port[/db]'), commandTimeoutMs? (mặc định 5000) }`; trường tường minh thắng `url`. Gọi `connect()` trước khi dùng và `disconnect()` khi tắt.
+`ThrottlerRedisStorage` cài `ThrottlerStorage` (`increment(key, ttl)`, `get(key)`, `reset(key)`) qua TCP gốc của Bun với parser RESP2 tăng dần (an toàn khi đọc bị phân mảnh/gộp gói), chạy `AUTH`/`SELECT` khi kết nối và có timeout mỗi lệnh. Tùy chọn: `{ host?, port?, password?, db?, keyPrefix? (mặc định 'throttler:'), url? ('redis://[:password@]host:port[/db]'), commandTimeoutMs? (mặc định 5000) }`; trường tường minh thắng `url`. Nó tự kết nối lazy ở lệnh đầu tiên (gọi `await connect()` tường minh vẫn được), xoá client nếu `AUTH`/`SELECT` lỗi, và nên đóng bằng `disconnect()` khi tắt.
 
 `ThrottlerMemoryStorage` là mặc định: constructor nhận khoảng dọn dẹp tùy chọn (ms, mặc định 60000, timer đã `unref`), có `cleanup()` và `destroy()` để xoá timer. Cả hai storage trả `{ totalHits, expiresAt, isBlocked, timeToExpire }` từ `increment`.
 
 ::: info Test Redis live
-`ThrottlerRedisStorage` được unit test trên socket RESP giả (mã hoá lệnh, parse URL, parser tăng dần, timeout). **Test storage Redis với server thật chưa nằm trong bộ test mặc định** — hãy kiểm với Redis thật trước khi dùng rate limit phân tán trong production.
+`ThrottlerRedisStorage` được unit test trên socket RESP giả (mã hoá lệnh, parse URL, parser tăng dần, timeout) **và** có khối test Redis thật trong `packages/throttler/src/storage/redis.storage.test.ts`. Khối live tự bỏ qua khi Redis không truy cập được (gate TCP PING nhanh), mặc định dùng `redis://127.0.0.1:6379/15` (db 15 dành riêng, không `FLUSHDB`, prefix riêng mỗi lần chạy), đổi bằng `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`; `ORBIT_TEST_REDIS=0` ép bỏ qua và `ORBIT_TEST_REDIS=1` ép bật cho server cần AUTH. `ThrottlerRedisStorage` tự kết nối lazy ở lệnh đầu tiên (gọi `connect()` tường minh vẫn được), gộp kết nối đồng thời, tự chữa TTL -1 bằng `EXPIRE`, và có `ping()`.
 
 ## Header phản hồi & Lỗi
 
@@ -132,9 +159,11 @@ Guard ghi header giới hạn qua `context.getResponse()` (`OrbitResponse.header
 - `X-RateLimit-Reset` (giây Unix)
 - `Retry-After` (giây, khi 429)
 
+Tier có tên thêm hậu tố tên tier vào mỗi header (`X-RateLimit-Limit-short`, `X-RateLimit-Remaining-short`, `X-RateLimit-Reset-short`, `Retry-After-short`); khi 429 header chuẩn `Retry-After` cũng được mirror.
+
 Core tạo `OrbitResponse` cho mọi request và gộp header đã buffer vào `Response` cuối, nên các header này xuất hiện trên response HTTP `200` và `429` thật kể cả khi không có `@Res()` (đã kiểm chứng trong app Orbit thật: request được phép có `X-RateLimit-*`; 429 có `Retry-After: <giây>`).
 
-Khi vượt giới hạn, guard ném `ThrottlerException` — lớp con của `HttpException` core (status 429, `statusCode = 429`, `retryAfter` tính bằng giây) — có thể định dạng qua `errorMessage` (`string | (context, retryAfter) => string`). Không có filter, pipeline trả:
+Khi vượt giới hạn, guard ném `ThrottlerException` — lớp con của `HttpException` core (status 429, `statusCode = 429`, `retryAfter` tính bằng giây, `throttler` là tên tier đã chặn) — có thể định dạng qua `errorMessage` (`string | (context, retryAfter, detail) => string`, `detail` = `{ throttler, limit, ttl, key, tracker, totalHits, timeToExpire, retryAfter }`). Không có filter, pipeline trả:
 
 ```json
 { "statusCode": 429, "message": "Too Many Requests" }
@@ -168,6 +197,7 @@ export {
   ThrottlerRedisStorage,
   Throttle,
   SkipThrottle,
+  normalizeThrottlerOptions,
   THROTTLER_OPTIONS,
   THROTTLER_STORAGE,
   THROTTLER_GUARD,
@@ -180,6 +210,14 @@ export {
   type ThrottlerRedisOptions,
   type ThrottlerAsyncOptions,
   type ThrottleOptions,
+  type ThrottleNamedOptions,
+  type SkipThrottleOptions,
+  type ThrottlerResolvable,
+  type ThrottlerKeyGenerator,
+  type ThrottlerGetTracker,
+  type ThrottlerSkipIf,
+  type ThrottlerLimitDetail,
+  type NormalizedThrottlerConfig,
 };
 ```
 

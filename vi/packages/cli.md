@@ -15,7 +15,7 @@ bun add -g @galaxy-stack/orbit-cli
 bunx @galaxy-stack/orbit-cli <command>
 ```
 
-CLI **chỉ chạy trên Bun** (dùng `Bun.spawn`, `Bun.Transpiler` và `fs/promises.exists`; Node không được hỗ trợ làm runtime cho CLI). Binary `orbit` là `./dist/index.js` với shebang `#!/usr/bin/env bun`. CLI nằm ở repository riêng [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli), xuất bản lên npm từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing); dòng hiện tại là **0.1.14**.
+CLI **chỉ chạy trên Bun** (dùng `Bun.spawn`, `Bun.Transpiler` và `fs/promises.exists`; Node không được hỗ trợ làm runtime cho CLI). Binary `orbit` là `./dist/index.js` với shebang `#!/usr/bin/env bun`. CLI nằm ở repository riêng [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli), xuất bản lên npm từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing); dòng hiện tại là **0.1.16**.
 
 ## Lệnh
 
@@ -51,7 +51,7 @@ my-app/
 └── README.md
 ```
 
-`graphql` ghi `src/app.resolver.ts` thay cho cặp controller/service; `microservice` ghi `src/app.handler.ts` và `src/app.service.ts`. Mọi template ghi thêm script `package.json`: `dev` (`bun run --watch src/main.ts`), `start`, `build` (`bun build src/main.ts --outdir dist --target bun`), `test` (`bun test`), `tsconfig.json` bật decorator, `.gitignore` và `README.md`. Dải phụ thuộc được resolve từ registry (dist-tag `latest`) lúc tạo với fallback cố định khi offline (CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`; các package template theo dòng phát hành hiện tại, vd. `orbit-graphql ^0.1.16`, `orbit-microservices ^0.1.11`, `orbit-microservices-tcp ^0.1.10`).
+`graphql` ghi `src/app.resolver.ts` thay cho cặp controller/service; `microservice` ghi `src/app.handler.ts` và `src/app.service.ts`. Mọi template ghi thêm script `package.json`: `dev` (`bun run --watch src/main.ts`), `start`, `build` (`bun build src/main.ts --outdir dist --target bun`), `test` (`bun test`), `tsconfig.json` bật decorator, `.gitignore` và `README.md`. Dải phụ thuộc được resolve từ registry (dist-tag `latest`) lúc tạo với fallback cố định khi offline (CLI 0.1.16: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`; các package template theo dòng phát hành hiện tại, vd. `orbit-graphql ^0.1.16`, `orbit-microservices ^0.1.11`, `orbit-microservices-tcp ^0.1.10`).
 
 Không có tùy chọn `--skip-git` (không khởi tạo git repository).
 
@@ -81,7 +81,7 @@ Schematic một file ghi `src/<kebab-name>/<kebab-name>.<schematic>.ts` kèm `<k
 - `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
 - `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-Template `filter` bọc `catch()` bằng `if (!(exception instanceof HttpException)) return undefined;` rồi trả `Response` JSON — chọn lọc theo `instanceof` bất kể core có tôn trọng metadata `@Catch` hay không (≤ 0.2.4 bỏ qua; 0.3.0 khớp), và trả `undefined` để pipeline đi tiếp. File `.spec.ts` sinh ra là test dựng tối giản (spec controller dùng service stub); module sinh ra không được spec import.
+Template `filter` bọc `catch()` bằng `if (!(exception instanceof HttpException)) return undefined;` rồi trả `Response` JSON — chọn lọc theo `instanceof` bất kể core có tôn trọng metadata `@Catch` hay không (≤ 0.2.4 bỏ qua; 0.3.0 khớp), và trả `undefined` để pipeline đi tiếp. File `.spec.ts` sinh ra là test dựng tối giản (spec controller dùng service stub, spec resolver stub service được inject); module sinh ra không được spec import.
 
 File đã tồn tại luôn bị bỏ qua với `SKIP <path> (already exists)` và không bao giờ bị ghi đè. `--flat` áp dụng cho mọi schematic, kể cả resource nhiều file.
 

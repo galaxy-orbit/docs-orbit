@@ -97,7 +97,20 @@ messageAdded(@Args('channelId') channelId: string) {
 }
 ```
 
-`filter(payload, variables, context, info)` chạy cho từng payload; `resolve(payload, args, context, info)` biến đổi payload. `@UseGuards` không chạy trong `GraphQLHandler` — hãy xác thực trong `context` / `onConnect` hoặc trong `filter` (với `context.user`).
+`filter(payload, variables, context, info)` chạy cho từng payload; `resolve(payload, args, context, info)` biến đổi payload. Guard và interceptor chạy khi subscription bắt đầu (xem [Guard và interceptor GraphQL](/vi/guide/graphql#guard-va-interceptor)): provider `APP_GUARD` toàn cục, `guards` cấp module, `@UseGuards()` và `@Throttle()` trên resolver cũng áp dụng cho field subscription. Với kết nối WebSocket, trả context có `request` từ `onConnect` để guard auth/throttler đọc được header:
+
+```typescript
+const ws = new GraphQLWebSocketServer({
+  schema: handler.getSchema(),
+  onConnect: (params: any) => ({
+    request: new Request('ws://localhost/graphql', {
+      headers: { authorization: params?.authorization ?? '' },
+    }),
+  }),
+});
+```
+
+`filter` vẫn có thể xem `context.user` để lọc từng payload.
 
 ## Kết nối khách hàng
 

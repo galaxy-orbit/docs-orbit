@@ -104,10 +104,10 @@ Core exports route, parameter, injectable, module, pipeline, versioning and tran
 - `register(provider)`, `registerMany(providers)`, `has(token)`
 - `resolve<T>(token)` (async) and `get<T>(token)` (sync, returns resolved instance or `undefined`)
 - `clear()`, `getAllInstances()` (async — resolves every provider)
-- Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`
+- Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`, `getEffectiveScope(token)` (computed `Scope.REQUEST`/`DEFAULT`/`TRANSIENT`, or `undefined`)
 - `providersMap` — registered providers (`Map<InjectionToken, InstanceWrapper>`)
 
-Resolution rules: constructor injection via `design:paramtypes` + `@Inject` overrides, scopes `DEFAULT`/`REQUEST`/`TRANSIENT` with scope bubbling (a `DEFAULT` provider depending on a `REQUEST` provider becomes request-scoped), async factory providers, and `Circular dependency detected` errors. Module encapsulation is not enforced — all modules share one container; `exports` is metadata only. `forwardRef()` is supported for module `imports` only.
+Resolution rules: constructor injection via `design:paramtypes` + `@Inject` overrides, scopes `DEFAULT`/`REQUEST`/`TRANSIENT` with scope bubbling (a `DEFAULT` provider that injects the `REQUEST` token or depends on a `REQUEST` provider becomes request-scoped), `useExisting` aliases inherit the target's effective scope, async factory providers, and `Circular dependency detected` errors. `OrbitFactory.create` also registers the `OrbitApplication` instance in the container (`container.resolve(OrbitApplication)` / `container.has(OrbitApplication)`), so non-HTTP handlers such as GraphQL can read imperative `app.useGlobalGuards()`/`useGlobalInterceptors()` registrations. Module encapsulation is not enforced — all modules share one container; `exports` is metadata only. `forwardRef()` is supported for module `imports` only.
 
 ## Pipeline Order
 

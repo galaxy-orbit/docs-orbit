@@ -144,6 +144,7 @@ export class RequestLogger {
 - Mỗi yêu cầu HTTP chạy trong scope `AsyncLocalStorage` riêng (`container.runWithRequestScope`), với token `REQUEST` gắn vào Web `Request` hiện tại
 - Một instance mỗi request scope; được giải phóng cùng scope
 - Ngoài request scope, mỗi lần `resolve()` tạo instance mới; resolve token `REQUEST` ngoài request scope ném lỗi mô tả rõ
+- Inject `REQUEST` **không** cần khai báo `@Injectable({ scope: Scope.REQUEST })`: từ `@galaxy-stack/orbit-core 0.3.1`, provider (hoặc controller) inject token `REQUEST` tự động thành request-scoped, nên không thể rò rỉ instance của request đầu sang các request sau
 
 ### Tạm thời
 
@@ -170,7 +171,7 @@ export class UserService {
 }
 ```
 
-Controller cũng bong bóng tương tự: controller có constructor phụ thuộc provider phạm vi yêu cầu được resolve theo từng yêu cầu và nhận đúng instance gắn với request.
+Controller cũng bong bóng tương tự: controller có constructor phụ thuộc provider phạm vi yêu cầu được resolve theo từng yêu cầu và nhận đúng instance gắn với request. Alias `useExisting` thừa hưởng phạm vi hiệu lực của target, nên alias một provider request-scoped (vd. `{ provide: APP_GUARD, useExisting: RequestScopedGuard }`) resolve theo từng request thay vì cache instance của request đầu. `container.getEffectiveScope(token)` (công khai từ 0.3.1) trả về `Scope.REQUEST` / `DEFAULT` / `TRANSIENT` đã tính, hoặc `undefined` với token không tồn tại.
 
 ## Provider bất đồng bộ
 

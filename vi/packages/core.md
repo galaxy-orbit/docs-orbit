@@ -104,10 +104,10 @@ Core export decorator route, tham số, injectable, module, pipeline, versioning
 - `register(provider)`, `registerMany(providers)`, `has(token)`
 - `resolve<T>(token)` (async) và `get<T>(token)` (đồng bộ, trả instance đã resolve hoặc `undefined`)
 - `clear()`, `getAllInstances()` (async — resolve mọi provider)
-- Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`
+- Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`, `getEffectiveScope(token)` (`Scope.REQUEST`/`DEFAULT`/`TRANSIENT` đã tính, hoặc `undefined`)
 - `providersMap` — provider đã đăng ký (`Map<InjectionToken, InstanceWrapper>`)
 
-Quy tắc resolve: constructor injection qua `design:paramtypes` + ghi đè `@Inject`, scope `DEFAULT`/`REQUEST`/`TRANSIENT` với bong bóng phạm vi (provider `DEFAULT` phụ thuộc provider `REQUEST` sẽ thành request-scoped), factory provider async, và lỗi `Circular dependency detected`. Đóng gói module không được thực thi — mọi module dùng chung một container; `exports` chỉ là metadata. `forwardRef()` chỉ hỗ trợ trong `imports` của module.
+Quy tắc resolve: constructor injection qua `design:paramtypes` + ghi đè `@Inject`, scope `DEFAULT`/`REQUEST`/`TRANSIENT` với bong bóng phạm vi (provider `DEFAULT` inject token `REQUEST` hoặc phụ thuộc provider `REQUEST` sẽ thành request-scoped), alias `useExisting` thừa hưởng phạm vi hiệu lực của target, factory provider async, và lỗi `Circular dependency detected`. `OrbitFactory.create` cũng đăng ký instance `OrbitApplication` vào container (`container.resolve(OrbitApplication)` / `container.has(OrbitApplication)`), để handler phi HTTP như GraphQL đọc được các đăng ký `app.useGlobalGuards()`/`useGlobalInterceptors()`. Đóng gói module không được thực thi — mọi module dùng chung một container; `exports` chỉ là metadata. `forwardRef()` chỉ hỗ trợ trong `imports` của module.
 
 ## Thứ tự pipeline
 

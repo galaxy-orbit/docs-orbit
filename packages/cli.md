@@ -15,7 +15,7 @@ bun add -g @galaxy-stack/orbit-cli
 bunx @galaxy-stack/orbit-cli <command>
 ```
 
-The CLI is **Bun-only** (it uses `Bun.spawn`, `Bun.Transpiler` and `fs/promises.exists`; Node is not a supported runtime for the CLI). The binary `orbit` is `./dist/index.js` with a `#!/usr/bin/env bun` shebang. The CLI lives in its own repository, [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli), which publishes to npm from its changeset-driven `.github/workflows/publish.yml` (OIDC trusted publishing); the current line is **0.1.14**.
+The CLI is **Bun-only** (it uses `Bun.spawn`, `Bun.Transpiler` and `fs/promises.exists`; Node is not a supported runtime for the CLI). The binary `orbit` is `./dist/index.js` with a `#!/usr/bin/env bun` shebang. The CLI lives in its own repository, [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli), which publishes to npm from its changeset-driven `.github/workflows/publish.yml` (OIDC trusted publishing); the current line is **0.1.16**.
 
 ## Commands
 
@@ -51,7 +51,7 @@ my-app/
 └── README.md
 ```
 
-`graphql` writes `src/app.resolver.ts` instead of the controller/service pair; `microservice` writes `src/app.handler.ts` and `src/app.service.ts`. All templates write `package.json` scripts `dev` (`bun run --watch src/main.ts`), `start`, `build` (`bun build src/main.ts --outdir dist --target bun`), `test` (`bun test`), a `tsconfig.json` with decorators enabled, `.gitignore` and `README.md`. Dependency ranges are resolved from the registry (dist-tag `latest`) at scaffold time with pinned offline fallbacks (CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`; template packages follow the current release line, e.g. `orbit-graphql ^0.1.16`, `orbit-microservices ^0.1.11`, `orbit-microservices-tcp ^0.1.10`).
+`graphql` writes `src/app.resolver.ts` instead of the controller/service pair; `microservice` writes `src/app.handler.ts` and `src/app.service.ts`. All templates write `package.json` scripts `dev` (`bun run --watch src/main.ts`), `start`, `build` (`bun build src/main.ts --outdir dist --target bun`), `test` (`bun test`), a `tsconfig.json` with decorators enabled, `.gitignore` and `README.md`. Dependency ranges are resolved from the registry (dist-tag `latest`) at scaffold time with pinned offline fallbacks (CLI 0.1.16: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`; template packages follow the current release line, e.g. `orbit-graphql ^0.1.16`, `orbit-microservices ^0.1.11`, `orbit-microservices-tcp ^0.1.10`).
 
 There is no `--skip-git` option (no git repository is initialised).
 
@@ -81,7 +81,7 @@ Single-file schematics write `src/<kebab-name>/<kebab-name>.<schematic>.ts` plus
 - `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
 - `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-The `filter` template wraps `catch(exception, context)` in `if (!(exception instanceof HttpException)) return undefined;` and returns a JSON `Response` — it is selective by `instanceof` regardless of whether the installed core honours `@Catch` metadata (≤ 0.2.4 ignored it; 0.3.0 matches it), and returning `undefined` lets the pipeline fall through. Generated `.spec.ts` files are minimal constructible tests (the controller spec uses a stub service); the generated module is not imported by the specs.
+The `filter` template wraps `catch(exception, context)` in `if (!(exception instanceof HttpException)) return undefined;` and returns a JSON `Response` — it is selective by `instanceof` regardless of whether the installed core honours `@Catch` metadata (≤ 0.2.4 ignored it; 0.3.0 matches it), and returning `undefined` lets the pipeline fall through. Generated `.spec.ts` files are minimal constructible tests (controller specs stub the service and resolver specs stub the injected service); the generated module is not imported by the specs.
 
 Existing files are always skipped with `SKIP <path> (already exists)` and never overwritten. `--flat` applies to every schematic, including multi-file resources.
 

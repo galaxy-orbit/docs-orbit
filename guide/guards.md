@@ -206,4 +206,6 @@ export class UserController {
 
 A guard can also set response headers through `context.getResponse()` (`setHeader(name, value)` / `header(name, value)` on the per-request `OrbitResponse`); those headers are merged into the final response, including 401/403 rejections and thrown exceptions (e.g. rate-limit headers and `Retry-After`).
 
+Guards also run for GraphQL resolvers and subscriptions — `APP_GUARD`, `app.useGlobalGuards()`, module `guards` and resolver `@UseGuards()` are executed by `GraphQLHandler` with a GraphQL `ExecutionContext` (`getType() === 'graphql'`); see [GraphQL guards and interceptors](/guide/graphql#guards-and-interceptors).
+
 See [api/pipeline-interfaces](/api/pipeline-interfaces) for the `CanActivate` / `ExecutionContext` contracts.

@@ -55,7 +55,7 @@ What each template writes:
 - **graphql** — `src/main.ts`, `src/app.module.ts`, `src/app.resolver.ts`. The module builds a schema with `GraphQLModule.forRoot({ path: '/graphql', playground, introspection, security: { maxDepth: 10, maxComplexity: 1000, maxAliases: 30 }, resolvers: [AppResolver] })`; `main.ts` resolves `GraphQLHandler` from the container and forwards `/graphql` requests to it (GraphQLModule does not mount HTTP itself). Playground and introspection are disabled when `NODE_ENV=production`.
 - **microservice** — `src/main.ts`, `src/app.module.ts`, `src/app.handler.ts`, `src/app.service.ts`. Imports `@galaxy-stack/orbit-microservices-tcp` for transport registration, creates a TCP server with `MicroserviceFactory.create({ transport: Transport.TCP, options })` and attaches `AppHandler`.
 
-Every template also writes `package.json` (with scripts `dev`, `start`, `build`, `test`), `tsconfig.json` (decorators + `emitDecoratorMetadata`), `.gitignore` and `README.md`. Dependency ranges in generated `package.json` are resolved from the registry (dist-tag `latest`) at scaffold time with pinned offline fallbacks (in CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`, `@galaxy-stack/orbit-graphql ^0.1.16`, `@galaxy-stack/orbit-microservices ^0.1.11`, `@galaxy-stack/orbit-microservices-tcp ^0.1.10`), so a scaffold never points at a stale literal.
+Every template also writes `package.json` (with scripts `dev`, `start`, `build`, `test`), `tsconfig.json` (decorators + `emitDecoratorMetadata`), `.gitignore` and `README.md`. Dependency ranges in generated `package.json` are resolved from the registry (dist-tag `latest`) at scaffold time with pinned offline fallbacks (in CLI 0.1.16: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`, `@galaxy-stack/orbit-graphql ^0.1.16`, `@galaxy-stack/orbit-microservices ^0.1.11`, `@galaxy-stack/orbit-microservices-tcp ^0.1.10`), so a scaffold never points at a stale literal.
 
 Generated project layout (`api` template):
 
@@ -96,7 +96,7 @@ Each schematic is written as `src/<kebab-name>/<kebab-name>.<schematic>.ts` (wit
 - `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
 - `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-The `filter` template guards `catch()` with `instanceof HttpException` and returns `undefined` otherwise, so it is selective even if `@Catch` metadata is ignored by the installed core. Generated specs are minimal constructible tests (the controller spec uses a stub service). Existing files are never overwritten — they are skipped with `SKIP <path> (already exists)`.
+The `filter` template guards `catch()` with `instanceof HttpException` and returns `undefined` otherwise, so it is selective even if `@Catch` metadata is ignored by the installed core. Generated specs are minimal constructible tests (controller specs stub the service and resolver specs stub the injected service). Existing files are never overwritten — they are skipped with `SKIP <path> (already exists)`.
 
 ### Options
 
@@ -254,6 +254,6 @@ See the [Migration Guide](/guide/migration) for more detailed instructions and [
 
 ## Release & requirements
 
-`@galaxy-stack/orbit-cli` lives in its own repository, [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli) (current line **0.1.14**): a push to `main` runs its `.github/workflows/publish.yml`, which versions the pending changeset (`bunx changeset version`), commits the bump back, and publishes with `bunx changeset publish` via npm OIDC trusted publishing (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — no `NPM_TOKEN` is required. The monorepo `galaxy-orbit/packages` is the development workspace for the framework packages and is not the CLI publish source; see [Release & publishing](/guide/architecture#release-publishing) for the package release flow.
+`@galaxy-stack/orbit-cli` lives in its own repository, [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli) (current line **0.1.16**): a push to `main` runs its `.github/workflows/publish.yml`, which versions the pending changeset (`bunx changeset version`), commits the bump back, and publishes with `bunx changeset publish` via npm OIDC trusted publishing (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — no `NPM_TOKEN` is required. The monorepo `galaxy-orbit/packages` is the development workspace for the framework packages and is not the CLI publish source; see [Release & publishing](/guide/architecture#release-publishing) for the package release flow.
 
 Bun only — the CLI and every scaffolded project target Bun. The benchmark suite lives in the [orbit-cli repository](https://github.com/galaxy-orbit/orbit-cli) (`benchmarks/`) and is not part of the published CLI package.

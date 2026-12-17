@@ -29,7 +29,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 
 | Package | Phiên bản | Vai trò |
 |---|---|---|
-| `@galaxy-stack/orbit-core` | 0.3.0 | Factory ứng dụng (`OrbitFactory`/`BunFactory`), container DI, module compiler, router, execution pipeline, decorator HTTP, tiện ích resilience/cluster |
+| `@galaxy-stack/orbit-core` | 0.3.1 | Factory ứng dụng (`OrbitFactory`/`BunFactory`), container DI, module compiler, router, execution pipeline, decorator HTTP, tiện ích resilience/cluster |
 | `@galaxy-stack/orbit-common` | 0.2.0 | Decorator dùng chung, ngoại lệ, pipe, hợp đồng thực thi, helper secure header (core re-export) |
 | `@galaxy-stack/orbit-config` | 0.1.11 | `ConfigModule`/`ConfigService`, nạp .env, profile, namespace, xác thực Zod |
 | `@galaxy-stack/orbit-validation` | 0.1.12 | Pipe xác thực Zod và decorator transform |
@@ -41,8 +41,8 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 
 | Package | Phiên bản | Vai trò |
 |---|---|---|
-| `@galaxy-stack/orbit-database` | 0.1.11 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, entity Drizzle, transaction |
-| `@galaxy-stack/orbit-cache` | 0.1.11 | Cache bộ nhớ/Redis, `CacheInterceptor`, decorator kiểu `@Cacheable` |
+| `@galaxy-stack/orbit-database` | 0.1.12 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, entity Drizzle, transaction |
+| `@galaxy-stack/orbit-cache` | 0.1.12 | Cache bộ nhớ/Redis, `CacheInterceptor`, decorator kiểu `@Cacheable` |
 | `@galaxy-stack/orbit-event-bus` | 0.7.2 | Event bus trong tiến trình (`EventBusModule`, `@OnEvent`) |
 | `@galaxy-stack/orbit-queue` | 0.9.2 | Job queue (driver bộ nhớ/Redis) |
 | `@galaxy-stack/orbit-sse` | 0.6.2 | Hỗ trợ Server-Sent Events |
@@ -66,7 +66,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 
 | Package | Phiên bản | Vai trò |
 |---|---|---|
-| `@galaxy-stack/orbit-graphql` | 0.1.16 | Schema builder code-first, `GraphQLHandler`, DataLoader, subscription, giới hạn bảo mật |
+| `@galaxy-stack/orbit-graphql` | 0.1.17 | Schema builder code-first, `GraphQLHandler`, DataLoader, subscription, giới hạn bảo mật |
 | `@galaxy-stack/orbit-graphql-federation` | 0.1.13 | Helper subgraph Federation v2 |
 | `@galaxy-stack/orbit-websockets` | 0.1.11 | Gateway, `@SubscribeMessage`, `BunWebSocketAdapter`, `WebSocketsModule` |
 
@@ -76,7 +76,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 |---|---|---|
 | `@galaxy-stack/orbit-auth` | 0.1.11 | JWT qua `jose`, `JwtAuthGuard`, `CurrentUser`, băm mật khẩu bằng `Bun.password` |
 | `@galaxy-stack/orbit-security` | 0.1.11 | CSRF, pipe làm sạch, API key, helper crypto, nền tảng rate limit |
-| `@galaxy-stack/orbit-throttler` | 0.1.11 | `ThrottlerModule`, `ThrottlerGuard`, `@Throttle`, `@SkipThrottle`, storage Redis |
+| `@galaxy-stack/orbit-throttler` | 0.1.12 | `ThrottlerModule`, `ThrottlerGuard`, `@Throttle`, `@SkipThrottle`, storage Redis |
 
 ### Khả năng quan sát
 
@@ -104,7 +104,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 
 | Package | Phiên bản | Ghi chú |
 |---|---|---|
-| `@galaxy-stack/orbit-cli` | 0.1.14 | CLI chỉ chạy Bun; xem [Orbit CLI](/vi/ecosystem/cli) |
+| `@galaxy-stack/orbit-cli` | 0.1.16 | CLI chỉ chạy Bun; xem [Orbit CLI](/vi/ecosystem/cli) |
 | `@galaxy-stack/orbit-mcp` | 0.4.2 | MCP server stdio + skill; xem [MCP](/vi/packages/mcp) |
 
 ## Phát hành & xuất bản
@@ -143,10 +143,10 @@ Phần lớn được ghi trong ROADMAP của repo packages (`packages/ROADMAP.m
 - **Nén HTTP là tùy chọn và nén toàn bộ body** — core không bật mặc định; hãy thêm `createCompressionMiddleware()` từ `@galaxy-stack/orbit-compression` bằng `app.use()` (br/gzip/deflate, threshold, Vary). Middleware đệm phản hồi trước khi nén nên không có nén streaming cho phản hồi rất lớn (dùng `CompressionStream` trong middleware tùy chỉnh); xem [Nén](/vi/packages/compression).
 - **`forwardRef()` chỉ cho imports của module** — phụ thuộc vòng tròn giữa provider trong constructor báo `Circular dependency detected: A -> B -> A`.
 - **Pipe inline theo tham số cần tên trường trước** — decorator tham số nhận `(data?, ...pipes)`, nên viết `@Body('field', pipe)` hoặc dùng `@UsePipes(...)` thay vì `@Body(pipe)`.
-- **Không phải mọi gạch đầu dòng trong README đều đã nối đầy đủ** — ví dụ `@UseGuards` của GraphQL không chạy trong `GraphQLHandler`; hãy xác thực trong context/`onConnect` hoặc filter.
-- **Throttler chỉ một mức giới hạn** — throttler có tên/nhiều mức (`throttlers: [...]`), tùy chọn `keyGenerator` cho `@Throttle` và `limit`/`ttl` dạng hàm chưa được cài; hãy dùng một `{ limit, ttl }` toàn module kèm override theo route bằng `@Throttle`, thêm `getTracker`/`skipIf`, hoặc kế thừa `ThrottlerGuard`.
+- **Guard và interceptor GraphQL chạy trong `GraphQLHandler`** (từ `orbit-graphql` 0.1.17, cần `orbit-core >= 0.3.1` cho global enhancer khai báo bằng `app.useGlobal*()` và resolver request-scoped) — `APP_GUARD`/`APP_INTERCEPTOR`, `app.useGlobal*()`, `guards`/`interceptors` cấp module, `@UseGuards()`/`@UseInterceptors()` trên resolver và decorator tham số Orbit áp dụng cho query, mutation, `@ResolveField` và subscription. Lỗi GraphQL vẫn trả HTTP 200 kèm mảng `errors`; xem [Guard và interceptor GraphQL](/vi/guide/graphql#guard-va-interceptor).
+- **Throttler không có các tùy chọn NestJS mở rộng** — đã hỗ trợ nhiều tier có tên (`throttlers: [...]`), `keyGenerator` cho `@Throttle`, `getTracker`/`skipIf`/`ignoreUserAgents` theo tier, `@SkipThrottle({ tier: true })` và `limit`/`ttl` dạng hàm; chưa có `blockDuration`, IPv6 subnet prefix và dạng mảng ở cấp module. Xem [Giới hạn tốc độ](/vi/guide/rate-limiting#nhieu-muc-gioi-han).
 - **Key tĩnh của cache được scope theo URL** — `@CacheKey('product')` trên `GET /products/:id` lưu dưới `product:GET:/products/1` (method + path + query); hàm key dùng nguyên văn. Context không có Web `Request` trong `getArgs()` giữ hậu tố hash args cũ. Khi nâng cấp từ bản cache cũ, các entry ghi dưới dạng hash cũ (`base:<hash>`) sẽ không được tra theo URL-scoped đọc tới — hãy xoá hoặc invalidate một lần sau khi nâng cấp. Xem [Bộ nhớ đệm](/vi/guide/caching) để biết chi tiết.
-- **Test database/Redis live chưa nằm trong bộ mặc định** — unit test dùng SQLite trong bộ nhớ, fake socket RESP và kiểm tra giao thức lệnh của cache/throttler Redis; Redis cache/throttler storage thật và driver Postgres/MySQL/MongoDB chưa được chạy trong bộ test mặc định.
+- **Test live là opt-in và tự bỏ qua khi thiếu service** — bộ mặc định chạy SQLite trong bộ nhớ và socket RESP giả; khối live Redis cache/throttler chạy khi có Redis local tại `redis://127.0.0.1:6379/15` (tự bỏ qua nếu không có, đổi bằng `ORBIT_TEST_REDIS_URL` / `ORBIT_TEST_REDIS=0|1`), còn test live Postgres/MySQL/MongoDB/LibSQL được gate bằng `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (xem [Database](/vi/packages/database)).
 
 ## Đọc tiếp
 

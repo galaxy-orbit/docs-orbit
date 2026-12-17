@@ -144,6 +144,7 @@ export class RequestLogger {
 - Every HTTP request runs inside its own `AsyncLocalStorage` scope (`container.runWithRequestScope`), with the `REQUEST` token bound to the current Web `Request`
 - One instance per request scope; garbage collected with the scope
 - Outside a request scope, each `resolve()` creates a fresh instance; resolving the `REQUEST` token outside a request scope throws a descriptive error
+- Injecting `REQUEST` does **not** require `@Injectable({ scope: Scope.REQUEST })`: since `@galaxy-stack/orbit-core 0.3.1` a provider (or controller) that injects the `REQUEST` token is automatically request-scoped, so it can never leak the first request's instance to later ones
 
 ### Transient
 
@@ -170,7 +171,7 @@ export class UserService {
 }
 ```
 
-The same bubbling applies to controllers: a controller whose constructor depends on a request-scoped provider is resolved per request and receives the request-bound instance.
+The same bubbling applies to controllers: a controller whose constructor depends on a request-scoped provider is resolved per request and receives the request-bound instance. `useExisting` aliases inherit the effective scope of their target, so aliasing a request-scoped provider (e.g. `{ provide: APP_GUARD, useExisting: RequestScopedGuard }`) resolves per request instead of caching the first request's instance. `container.getEffectiveScope(token)` (public since 0.3.1) returns the computed `Scope.REQUEST` / `DEFAULT` / `TRANSIENT`, or `undefined` for an unknown token.
 
 ## Async Providers
 
