@@ -3,7 +3,7 @@
 Orbit provides `VersioningManager`, `@Version()` and `VERSION_NEUTRAL` to declare API versions.
 
 ::: info Package releases vs API versions
-This page covers **API versioning** of your HTTP routes. The version numbers of the Orbit packages themselves (e.g. `@galaxy-stack/orbit-core 0.3.0`) follow the changeset release flow described in [Release & publishing](/guide/architecture#release-publishing) — each package is versioned in the monorepo and published from its standalone `galaxy-orbit/orbit-<name>` repository.
+This page covers **API versioning** of your HTTP routes. The version numbers of the Orbit packages themselves (e.g. `@galaxy-stack/orbit-core 0.3.1`) follow the changeset release flow described in [Release & publishing](/guide/architecture#release-publishing) — each package is versioned in the monorepo and published from its standalone `galaxy-orbit/orbit-<name>` repository.
 :::
 
 ## How Versioning Works Today

@@ -11,7 +11,7 @@ Model Context Protocol server đưa kiến thức framework, công thức wiring
 | Kiến thức | `orbit_knowledge_topics`, `orbit_knowledge_read`, `orbit://knowledge/*` | Bề mặt export được sinh của mọi package `@galaxy-stack/orbit-*` (chữ ký, thành viên interface, method class), pattern, pitfalls đo được, các tên không tồn tại |
 | Công thức | `orbit_recipe` | Một công thức wiring đã kiểm chứng theo task (throttle-per-route, database-wiring, migrations, security-baseline, filters, middleware, …) |
 | Môi trường | `orbit_environment` | Phiên bản `@galaxy-stack` đang cài cạnh phiên bản bề mặt được sinh từ — nêu đúng chênh lệch phiên bản trên một dòng |
-| Sinh code | `orbit_scaffold_module`, `orbit_scaffold_graphql` | Tạo module hoàn chỉnh với validation, guard, test (module: test service + controller, có ca từ chối theo schema Zod; GraphQL: `@ObjectType`/`@InputType`, resolver, ghi chú wiring loader) |
+| Sinh code | `orbit_scaffold_module`, `orbit_scaffold_graphql` | Tạo module hoàn chỉnh với validation, guard, test (module: test service + controller, có ca từ chối theo schema Zod; GraphQL: `@ObjectType`/`@InputType`, resolver, ghi chú wiring loader và guard) |
 | Rà soát bảo mật | `orbit_security_review` | Checklist tĩnh trên code dán vào — thiếu validation, guard, rate limit, GraphQL limit, secret cứng, HTML chưa làm sạch, mutation/subscription GraphQL thiếu auth (nhận diện `sanitizeHtml`/`stripHtml`/`escapeHtml`/`SanitizationPipe`/`XssPipe`; review chỉ GraphQL bỏ qua finding header bảo mật) |
 | Prompts | `build_orbit_feature`, `harden_graphql_api`, `migrate_from_nestjs` | Prompt mẫu cho agent |
 
@@ -24,7 +24,7 @@ npx -y @galaxy-stack/orbit-mcp
 bunx @galaxy-stack/orbit-mcp
 ```
 
-Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module, vì `import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). Server nằm ở repository riêng [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), xuất bản từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing, build lại bundle `.mcpb` trước khi publish); dòng hiện tại là **0.4.2**.
+Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module, vì `import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). Server nằm ở repository riêng [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), xuất bản từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing, build lại bundle `.mcpb` trước khi publish); dòng hiện tại là **0.4.3**.
 
 ## Kết nối với AI agent
 
@@ -52,7 +52,7 @@ Implement MCP `2025-03-26` qua stdio (JSON-RPC 2.0 phân tách dòng): `initiali
 Resource được expose dưới dạng `orbit://knowledge/<id>`; prompt gồm `build_orbit_feature` (tham số `feature`, tùy chọn `storage`), `harden_graphql_api` và `migrate_from_nestjs` (tham số `nest_code`). `prompts/get` thiếu tham số bắt buộc trả JSON-RPC error `-32602` kèm tên tham số thiếu; URI resource hoặc tên prompt không tồn tại cũng trả `-32602`.
 
 ::: info Kiến thức theo phiên bản
-Bề mặt kiến thức được sinh từ các package đã phát hành (ví dụ `orbit-core@0.3.0`), nên nó báo hành vi của bản phát hành — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0. Gọi `orbit_environment` để đối chiếu bản cài với phiên bản được index.
+Bề mặt kiến thức được sinh từ các package đã phát hành (ví dụ `orbit-core@0.3.1`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`), nên nó báo hành vi của bản phát hành — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, hoặc `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ là metadata trên 0.1.16 trở về trước). Gọi `orbit_environment` để đối chiếu bản cài với phiên bản được index.
 :::
 
 Xem [MCP & Skills cho AI Agents](/vi/guide/ai-agents-mcp) để biết cách cấu hình cho từng agent.

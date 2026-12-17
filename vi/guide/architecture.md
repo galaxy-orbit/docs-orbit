@@ -105,7 +105,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 | Package | Phiên bản | Ghi chú |
 |---|---|---|
 | `@galaxy-stack/orbit-cli` | 0.1.16 | CLI chỉ chạy Bun; xem [Orbit CLI](/vi/ecosystem/cli) |
-| `@galaxy-stack/orbit-mcp` | 0.4.2 | MCP server stdio + skill; xem [MCP](/vi/packages/mcp) |
+| `@galaxy-stack/orbit-mcp` | 0.4.3 | MCP server stdio + skill; xem [MCP](/vi/packages/mcp) |
 
 ## Phát hành & xuất bản
 
