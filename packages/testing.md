@@ -24,8 +24,10 @@ describe('UserService', () => {
       providers: [UserService, UserRepository],
     }).compile();
 
-    userService = module.get(UserService);
+    userService = await module.get(UserService);
   });
+
+  afterEach(() => module.close());
 
   it('should be defined', () => {
     expect(userService).toBeDefined();
@@ -33,21 +35,25 @@ describe('UserService', () => {
 });
 ```
 
+`TestingModule` methods: `get<T>(token)` (async), `getService<T>(token)` (alias of `get`), `getRoutes()`, `createHttpServer()`, `close()`. `compile()` returns a Promise.
+
 ### Override Providers
 
 ```typescript
 const module = await Test.createTestingModule({
-  imports: [UserModule],
+  providers: [UserService],
 })
   .overrideProvider(UserRepository)
   .useValue({
-    findAll: jest.fn().mockResolvedValue([]),
-    findOne: jest.fn(),
+    findAll: async () => [],
+    findOne: async () => null,
   })
   .compile();
 ```
 
-### Override Guards
+`OverrideProvider` supports `useValue(value)`, `useClass(type)`, and `useFactory(factory, inject?)`. `overrideProvider`, `overrideGuard`, `overrideInterceptor` and `overridePipe` all return the same builder interface (they register the override as a provider for that token).
+
+### Override Guards / Pipes / Interceptors
 
 ```typescript
 const module = await Test.createTestingModule({
@@ -56,23 +62,15 @@ const module = await Test.createTestingModule({
   .overrideGuard(AuthGuard)
   .useValue({ canActivate: () => true })
   .compile();
-```
 
-### Override Pipes
-
-```typescript
-const module = await Test.createTestingModule({
+const module2 = await Test.createTestingModule({
   controllers: [UserController],
 })
   .overridePipe(ValidationPipe)
   .useValue({ transform: (v) => v })
   .compile();
-```
 
-### Override Interceptors
-
-```typescript
-const module = await Test.createTestingModule({
+const module3 = await Test.createTestingModule({
   controllers: [UserController],
 })
   .overrideInterceptor(LoggingInterceptor)
@@ -93,92 +91,125 @@ const mockUserService = createMock<UserService>({
 });
 ```
 
+`createMock(partial)` returns the object typed as `T` (a typed partial stand-in; it does not auto-generate jest mocks).
+
 ### createSpyOn
 
 ```typescript
 import { createSpyOn } from '@galaxy-stack/orbit-testing';
 
 const spy = createSpyOn(userService, 'findAll');
-spy.mockResolvedValue([{ id: 1, name: 'John' }]);
+spy.mockReturnValue([{ id: 1, name: 'John' }]); // or spy.mockImplementation(fn)
 
 await userService.findAll();
 
-expect(spy).toHaveBeenCalled();
-expect(spy).toHaveBeenCalledTimes(1);
+expect(spy.calls).toHaveLength(1);
+expect(spy.calls[0]).toEqual([]);
 ```
+
+`createSpyOn(obj, method)` returns `{ calls, mockReturnValue, mockImplementation }` where `calls` is an array of argument arrays (it does not depend on `jest`).
 
 ## HTTP Testing
 
 ### TestHttpServer
 
+Build a server from a compiled `TestingModule` and call the route methods directly — no network socket is opened:
+
 ```typescript
-import { TestHttpServer } from '@galaxy-stack/orbit-testing';
+import { Test, TestHttpServer } from '@galaxy-stack/orbit-testing';
 
 describe('UserController (e2e)', () => {
   let httpServer: TestHttpServer;
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      imports: [AppModule],
+      providers: [UserService],
+      controllers: [UserController],
     }).compile();
 
-    const app = module.createApplication();
-    httpServer = new TestHttpServer(app);
+    httpServer = module.createHttpServer();
   });
 
   it('GET /users', async () => {
     const response = await httpServer.get('/users');
-    
+
     expect(response.status).toBe(200);
-    expect(response.body).toEqual([]);
+    expect(await response.json()).toEqual([]);
+    response.expect(200); // throws when status differs
   });
 
   it('POST /users', async () => {
-    const response = await httpServer
-      .post('/users')
-      .send({ name: 'John', email: 'john@example.com' });
+    const response = await httpServer.post('/users', {
+      name: 'John',
+      email: 'john@example.com',
+    });
 
-    expect(response.status).toBe(201);
-    expect(response.body.name).toBe('John');
+    response.expect(200);
+    expect(await response.json()).toMatchObject({ name: 'John' });
   });
 
   it('GET /users/:id', async () => {
     const response = await httpServer.get('/users/1');
-    
     expect(response.status).toBe(200);
-    expect(response.body.id).toBe(1);
   });
 });
 ```
 
-### Request Methods
+Request methods: `get(path)`, `post(path, body?)`, `put(path, body?)`, `patch(path, body?)`, `delete(path)`, and the generic `request(method, path, options?)`. They resolve to a `TestResponse` with `status`, `ok`, `headers` (`Headers`), `json<T>()`, `text()`, and `expect(status)`.
 
-```typescript
-httpServer.get('/path');
-httpServer.post('/path').send(body);
-httpServer.put('/path').send(body);
-httpServer.patch('/path').send(body);
-httpServer.delete('/path');
-
-// With headers
-httpServer
-  .get('/protected')
-  .set('Authorization', 'Bearer token');
-
-// With query parameters
-httpServer.get('/users').query({ page: 1, limit: 10 });
-```
+`TestHttpServer` invokes each handler as `handler.call(controllerInstance, body, params, request)` and resolves the controller through the container. For full HTTP semantics (headers, query parsing, guards/pipes pipeline) use the E2E harness below or a real `OrbitFactory` app.
 
 ## E2E Testing
 
+`E2ETestingModule` boots a real Orbit application on a port and issues `fetch` requests against it:
+
 ```typescript
-import { E2ETestingModule, e2eTest, runScenario } from '@galaxy-stack/orbit-testing';
+import {
+  createE2EModule,
+  e2eTest,
+  runScenario,
+  E2ETestingModule,
+} from '@galaxy-stack/orbit-testing';
 
 describe('App E2E', () => {
-  const { module, app } = e2eTest(AppModule);
+  const app = createE2EModule(AppModule, { port: 3333 });
 
-  it('should handle user flow', async () => {
-    await runScenario(app, [
+  beforeAll(() => app.start());
+  afterAll(() => app.stop());
+
+  it('GET /users', async () => {
+    const res = await app.get('/users');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual([]);
+  });
+
+  it('POST /users', async () => {
+    const res = await app.post('/users', { name: 'John' }, { Authorization: 'Bearer token' });
+    res.expect(200);
+    await res.expectJson({ name: 'John' });
+  });
+});
+```
+
+- `createE2EModule(AppModule, { port?, timeout? })` → `E2ETestingModule` (`start()`, `stop()`, `getBaseUrl()`, `request(method, path, options?)`, `get`, `post`, `put`, `patch`, `delete`, `setFactory(factory)`, `getService<T>(token)`). `getService(token)` resolves a provider from the running app (`OrbitApplication.getService` or `getContainer().resolve`) and rejects before `start()`.
+- `createE2EModuleWithFactory(AppModule, factory, options?)` lets you inject a custom app factory.
+- `e2eTest(AppModule, options?)` returns `{ app, beforeAll, afterAll }` to plug into your test runner.
+- `E2EResponse`: `status`, `ok`, `headers`, `json()`, `text()`, `expect(status)`, `expectJson(expected)`, `expectHeader(name, value)`.
+
+### Scenario runner
+
+```typescript
+import { e2eTest, runScenario } from '@galaxy-stack/orbit-testing';
+
+const { app, beforeAll, afterAll } = e2eTest(AppModule, { port: 3334 });
+
+beforeAll();
+afterAll();
+
+it('handles the user flow', async () => {
+  await runScenario(app, {
+    name: 'user flow',
+    steps: [
       {
         name: 'Create user',
         request: {
@@ -186,34 +217,48 @@ describe('App E2E', () => {
           path: '/users',
           body: { name: 'John', email: 'john@test.com' },
         },
-        expect: {
-          status: 201,
-          body: { name: 'John' },
-        },
+        expect: { status: 201, body: { name: 'John' } },
       },
       {
         name: 'Get user',
-        request: {
-          method: 'GET',
-          path: '/users/1',
-        },
-        expect: {
-          status: 200,
-        },
+        request: { method: 'GET', path: '/users/1' },
+        expect: { status: 200 },
       },
-    ]);
+    ],
   });
 });
 ```
 
+### Supertest-style agent
+
+```typescript
+import { request } from '@galaxy-stack/orbit-testing';
+
+const res = await request(app)
+  .post('/users')
+  .set('Authorization', 'Bearer token')
+  .send({ name: 'John' })
+  .expect(201, { id: 1, name: 'John' });
+```
+
+`request(appOrBaseUrl)` returns a `SupertestAgent` with `get`, `post`, `put`, `patch`, `delete`, `head`, `options`; requests expose `set(name, value)`, `send(body)`, and `expect(status, body?)` resolving to `{ status, body, headers, text }`.
+
+### Snapshot, contract and load helpers
+
+- Snapshots: `SnapshotManager`, `createSnapshotMatcher(testFile, options?)`, `withSnapshots(...)`, `ApiSnapshotTester`.
+- Contracts: `defineContract(...)`, `endpoint(...)`, `ContractRegistry`, `ContractValidator`, `ContractTestRunner`, `contractRegistry`, `contractValidator`.
+- Load: `loadTest(config)`, `LoadTester`, `LoadTestScenario`, `formatLoadTestResult(result)`, `assertLatency(result, metric, maxMs)`, `assertErrorRate(result, maxRate)`, `assertThroughput(result, minRps)`.
+
 ## Execution Context Mock
+
+`createMockExecutionContext(options?)` builds a Nest/Orbit-style `ExecutionContext` for guard, interceptor and pipe unit tests:
 
 ```typescript
 import { createMockExecutionContext } from '@galaxy-stack/orbit-testing';
 
 const context = createMockExecutionContext({
   method: 'GET',
-  url: '/users',
+  url: '/users/1',
   headers: {
     authorization: 'Bearer token',
   },
@@ -221,10 +266,20 @@ const context = createMockExecutionContext({
   params: { id: '1' },
   query: { page: '1' },
   user: { id: 1, email: 'test@example.com' },
+  handler: myHandler,
+  class: MyController,
 });
 
-const result = await guard.canActivate(context);
+// Guard receives a core ExecutionContext with switchToHttp():
+await guard.canActivate(context);
+
+const request = context.switchToHttp().getRequest();
+// request.headers.get('authorization') and request.headers.authorization both work
 ```
+
+Options: `headers` (`Record<string, string>` or `Headers`), `params`, `query`, `user`, `body`, `url` (default `'/'`), `method` (default `'GET'`), `handler`, `class`, `request` (extra request fields), `response` (custom response object).
+
+The returned context exposes `getRequest()`, `getResponse()`, `getHandler()`, `getClass()`, `getArgs()`, `getArgByIndex(i)`, `getType()`, `switchToHttp()`, `switchToRpc()` and `switchToWs()`. The mock request has a plain headers object (with lower-cased aliases) plus a case-insensitive `get(name)` method, so guards written for Web `Request` work unchanged. The default response is `{ statusCode: 200, headers: new Headers(), setHeader(name, value), getHeader(name) }`.
 
 ## Exports
 
@@ -232,13 +287,36 @@ const result = await guard.canActivate(context);
 export {
   Test,
   TestingModule,
+  TestingModuleBuilder,
   TestHttpServer,
   TestResponse,
   E2ETestingModule,
+  E2EResponse,
+  createE2EModule,
+  createE2EModuleWithFactory,
   e2eTest,
   runScenario,
+  SupertestAgent,
+  request,
   createMock,
   createSpyOn,
   createMockExecutionContext,
+  SnapshotManager,
+  createSnapshotMatcher,
+  withSnapshots,
+  ApiSnapshotTester,
+  defineContract,
+  endpoint,
+  ContractRegistry,
+  ContractValidator,
+  ContractTestRunner,
+  contractRegistry,
+  contractValidator,
+  loadTest,
+  LoadTester,
+  formatLoadTestResult,
+  assertLatency,
+  assertErrorRate,
+  assertThroughput,
 };
 ```

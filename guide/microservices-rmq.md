@@ -5,13 +5,16 @@ AMQP 0-9-1 protocol transport for RabbitMQ.
 ## Server Setup
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-rmq';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.RMQ,
   options: {
-    urls: ['amqp://localhost:5672'],
+    host: 'localhost',
+    port: 5672,
+    username: 'guest',
+    password: 'guest',
     queue: 'orders_queue',
     queueOptions: {
       durable: true,
@@ -19,27 +22,21 @@ const app = await BunFactory.createMicroservice(AppModule, {
   },
 });
 
-await app.listen();
+server.addHandler('order.create', async (data: CreateOrderDto) => {
+  return ordersService.create(data);
+});
+await server.listen();
 ```
 
 ## Message Handlers
 
 ```typescript
-@Controller()
+import { MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+
 export class OrdersHandler {
   @MessagePattern('order.create')
-  async createOrder(@Payload() data: CreateOrderDto, @Ctx() context: RmqContext) {
-    const channel = context.getChannelRef();
-    const originalMsg = context.getMessage();
-    
-    try {
-      const order = await this.ordersService.create(data);
-      channel.ack(originalMsg);
-      return order;
-    } catch (error) {
-      channel.nack(originalMsg, false, true);
-      throw error;
-    }
+  async createOrder(@Payload() data: CreateOrderDto) {
+    return this.ordersService.create(data);
   }
 }
 ```
@@ -47,6 +44,10 @@ export class OrdersHandler {
 ## Client Configuration
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-rmq';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -54,7 +55,10 @@ export class OrdersHandler {
         name: 'ORDERS_SERVICE',
         transport: Transport.RMQ,
         options: {
-          urls: ['amqp://localhost:5672'],
+          host: 'localhost',
+          port: 5672,
+          username: 'guest',
+          password: 'guest',
           queue: 'orders_queue',
           queueOptions: {
             durable: true,
@@ -68,31 +72,12 @@ export class OrdersHandler {
 export class AppModule {}
 ```
 
-## Exchange Configuration
+## Advanced Options
 
-```typescript
-{
-  transport: Transport.RMQ,
-  options: {
-    urls: ['amqp://localhost:5672'],
-    queue: 'orders_queue',
-    exchange: 'orders_exchange',
-    exchangeType: 'topic',
-    routingKey: 'orders.*',
-  },
-}
-```
+`RmqServerOptions` supports `host`, `port`, `username`, `password`, `vhost`, `queue`, `queueOptions`, `prefetchCount`, `noAck`, `persistent`, `requeue`, `heartbeat`, `frameMax`, `channelMax` and a `reconnect` policy. There are no `urls`/`exchange` options — the server consumes from queue `orbit.rpc.<pattern>`.
 
-## Manual Acknowledgment
+## Message Acknowledgment
 
-```typescript
-@MessagePattern('tasks.process')
-async processTask(@Payload() data: Task, @Ctx() ctx: RmqContext) {
-  const channel = ctx.getChannelRef();
-  const msg = ctx.getMessage();
-  
-  await this.taskService.process(data);
-  
-  channel.ack(msg);
-}
-```
+ACK/NACK is handled automatically by `RmqServer` around handler execution (unless `noAck: true`), and there is no `RmqContext` with `getChannelRef()`/`getMessage()` for handlers. For low-level broker control, use `RmqConnection` (exported) with `ack(channel, deliveryTag)`/`nack(channel, deliveryTag, multiple?, requeue?)`.
+
+See [@galaxy-stack/orbit-microservices-rmq](/packages/microservices-rmq).

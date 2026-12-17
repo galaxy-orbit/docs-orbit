@@ -1,14 +1,14 @@
 # Giao thức TCP
 
-Giao thức TCP tự nhiên cho giao tiếp microservices.
+Giao thức TCP gốc cho giao tiếp microservices.
 
 ## Thiết lập máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { MicroserviceOptions, Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
-const app = await BunFactory.createMicroservice<MicroserviceOptions>(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.TCP,
   options: {
     host: '0.0.0.0',
@@ -16,16 +16,23 @@ const app = await BunFactory.createMicroservice<MicroserviceOptions>(AppModule, 
   },
 });
 
-await app.listen();
+server.addHandler('users.findOne', async (data: { id: number }) => {
+  return usersService.findById(data.id);
+});
+server.addHandler('users.created', async (user: any) => {
+  await emailService.sendWelcome(user.email);
+}, true); // true = event handler (không phản hồi)
+
+await server.listen();
 ```
 
 ## Trình xử lý tin nhắn
 
+Các decorator ghi metadata; gắn chúng vào server bằng `server.bindHandlers(instance)` (protected) hoặc thêm thủ công bằng `addHandler`:
+
 ```typescript
-import { Controller } from '@galaxy-stack/orbit-common';
 import { MessagePattern, EventPattern, Payload } from '@galaxy-stack/orbit-microservices';
 
-@Controller()
 export class UsersHandler {
   @MessagePattern('users.findOne')
   async findUser(@Payload() data: { id: number }) {
@@ -42,8 +49,9 @@ export class UsersHandler {
 ## Thiết lập khách hàng
 
 ```typescript
-import { Module } from '@galaxy-stack/orbit-common';
+import { Module } from '@galaxy-stack/orbit-core';
 import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
 @Module({
   imports: [
@@ -65,7 +73,7 @@ export class AppModule {}
 ## Gửi tin nhắn
 
 ```typescript
-import { Inject } from '@galaxy-stack/orbit-common';
+import { Injectable, Inject } from '@galaxy-stack/orbit-core';
 import { ClientProxy } from '@galaxy-stack/orbit-microservices';
 
 @Injectable()
@@ -73,7 +81,7 @@ export class OrdersService {
   constructor(@Inject('USERS_SERVICE') private client: ClientProxy) {}
 
   async getUser(id: number) {
-    return this.client.send('users.findOne', { id }).toPromise();
+    return this.client.send('users.findOne', { id });
   }
 
   async notifyUserCreated(user: User) {
@@ -81,3 +89,5 @@ export class OrdersService {
   }
 }
 ```
+
+`send(pattern, data)` trả về `Promise<T>` trực tiếp (không có `.toPromise()`); `emit` là fire-and-forget.

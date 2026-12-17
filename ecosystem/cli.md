@@ -1,26 +1,35 @@
 # Orbit CLI
 
-The official command-line interface for Orbit.
+The official command-line interface for Orbit: scaffolding, code generation, dev/build/test wrappers and a NestJS migration tool.
+
+`@galaxy-stack/orbit-cli` is a **Bun-only** CLI — it uses `Bun.spawn`, `Bun.Transpiler` and `fs/promises.exists`; Node is not a supported runtime. The published binary is `./dist/index.js` with a `#!/usr/bin/env bun` shebang.
 
 ## Installation
 
 ```bash
-# Global installation
-bun add -g orbit
+# Project-local
+bun add -d @galaxy-stack/orbit-cli
 
-# Or use with bunx
-orbit <command>
+# Or global
+bun add -g @galaxy-stack/orbit-cli
+
+# Run without installing
+bunx @galaxy-stack/orbit-cli <command>
+# after a local install:
+./node_modules/.bin/orbit <command>
 ```
 
 ## Quick Reference
 
 | Command | Description |
 |---------|-------------|
-| `orbit new <name>` | Create new project |
-| `orbit generate <type> <name>` | Generate component |
-| `orbit dev` | Start development server |
-| `orbit build` | Build for production |
-| `orbit test` | Run tests |
+| `orbit new <name>` | Create a new project (`api`, `graphql`, `microservice` templates) |
+| `orbit generate <schematic> <name>` | Generate a component |
+| `orbit dev` | Start `bun run --watch` on the entry file |
+| `orbit build` | Bundle with `bun build --target bun` |
+| `orbit test` | Wrap `bun test` |
+| `orbit migrate [path]` | Migrate a NestJS project (subcommands `analyze`, `imports`) |
+| `orbit info` | Print CLI version, Bun version, OS/arch and defaults |
 
 ## Creating Projects
 
@@ -31,186 +40,131 @@ bun run dev
 ```
 
 Options:
-- `--skip-git` - Skip git initialization
-- `--skip-install` - Skip installing dependencies
+
+| Option | Description |
+|---|---|
+| `-d, --directory <directory>` | Destination directory (defaults to `<name>`) |
+| `-t, --template <template>` | `api` (default) \| `graphql` \| `microservice`. Anything else exits non-zero before writing files. |
+| `--skip-install` | Do not run `bun install` after scaffolding |
+
+Alias: `orbit n`.
+
+What each template writes:
+
+- **api** — `src/main.ts`, `src/app.module.ts`, `src/app.controller.ts`, `src/app.service.ts`; `GET /` returns a JSON greeting.
+- **graphql** — `src/main.ts`, `src/app.module.ts`, `src/app.resolver.ts`. The module builds a schema with `GraphQLModule.forRoot({ path: '/graphql', playground, introspection, security: { maxDepth: 10, maxComplexity: 1000, maxAliases: 30 }, resolvers: [AppResolver] })`; `main.ts` resolves `GraphQLHandler` from the container and forwards `/graphql` requests to it (GraphQLModule does not mount HTTP itself). Playground and introspection are disabled when `NODE_ENV=production`.
+- **microservice** — `src/main.ts`, `src/app.module.ts`, `src/app.handler.ts`, `src/app.service.ts`. Imports `@galaxy-stack/orbit-microservices-tcp` for transport registration, creates a TCP server with `MicroserviceFactory.create({ transport: Transport.TCP, options })` and attaches `AppHandler`.
+
+Every template also writes `package.json` (with scripts `dev`, `start`, `build`, `test`), `tsconfig.json` (decorators + `emitDecoratorMetadata`), `.gitignore` and `README.md`. Dependency ranges in generated `package.json` are resolved from the registry (dist-tag `latest`) at scaffold time with pinned offline fallbacks (in CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`, `@galaxy-stack/orbit-graphql ^0.1.16`, `@galaxy-stack/orbit-microservices ^0.1.11`, `@galaxy-stack/orbit-microservices-tcp ^0.1.10`), so a scaffold never points at a stale literal.
+
+Generated project layout (`api` template):
+
+```text
+my-app/
+├── src/
+│   ├── main.ts
+│   ├── app.module.ts
+│   ├── app.controller.ts
+│   └── app.service.ts
+├── .gitignore
+├── package.json
+├── tsconfig.json
+└── README.md
+```
 
 ## Code Generation
 
-### Controllers
-
 ```bash
-orbit generate controller users
-# Creates: src/users/users.controller.ts
+orbit g co user            # controller
+orbit g s user             # service
+orbit g mo user            # module
+orbit g gu auth            # guard
+orbit g pi validation      # pipe
+orbit g in logging         # interceptor
+orbit g mi cors            # middleware
+orbit g f http-exception   # filter
+orbit g res user           # REST resource
+orbit g resolver user      # GraphQL resolver
+orbit g graphql-resource user        # resolver + service + entity + input + module
+orbit g handler user       # microservice handler
+orbit g microservice-resource user   # handler + service + module + client
 ```
 
-### Services
+Each schematic is written as `src/<kebab-name>/<kebab-name>.<schematic>.ts` (with a `.spec.ts` partner unless `--no-spec`). The `resolver` schematic also writes `<name>.service.ts`, `<name>.entity.ts` and `<name>.input.ts` (they are imported by the resolver template). Resource schematics write multiple files:
 
-```bash
-orbit generate service users
-# Creates: src/users/users.service.ts
-```
+- `resource` — `<name>.controller.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.dto.ts`
+- `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
+- `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-### Modules
+The `filter` template guards `catch()` with `instanceof HttpException` and returns `undefined` otherwise, so it is selective even if `@Catch` metadata is ignored by the installed core. Generated specs are minimal constructible tests (the controller spec uses a stub service). Existing files are never overwritten — they are skipped with `SKIP <path> (already exists)`.
 
-```bash
-orbit generate module users
-# Creates: src/users/users.module.ts
-```
+### Options
 
-### Resources (CRUD)
+| Option | Description |
+|---|---|
+| `-p, --path <path>` | Target directory (default `src`) |
+| `--flat` | Put files directly in `--path` instead of `<path>/<name>/` (applies to every schematic, including multi-file resources) |
+| `--no-spec` | Skip the generated `.spec.ts` |
+| `-d, --dry-run` | Print planned files and module edits without writing |
+| `--skip-import` | Do not edit the nearest module file |
+| `-m, --module <module>` | Module file to update |
 
-```bash
-orbit generate resource users
-# Creates:
-#   src/users/users.module.ts
-#   src/users/users.controller.ts
-#   src/users/users.service.ts
-#   src/users/dto/create-user.dto.ts
-#   src/users/dto/update-user.dto.ts
-#   src/users/entities/user.entity.ts
-```
-
-### Other Components
-
-```bash
-orbit generate guard auth
-orbit generate pipe validation
-orbit generate interceptor logging
-orbit generate middleware logger
-orbit generate filter http-exception
-```
-
-### Generation Options
-
-```bash
-# Specify path
-orbit g controller users --path src/modules/users
-
-# Flat structure (no subfolder)
-orbit g service users --flat
-
-# Skip test file
-orbit g controller users --no-spec
-
-# Dry run (preview)
-orbit g module users --dry-run
-```
+The generator auto-imports the new class into the nearest `*.module.ts` (or the file passed with `-m`; resources are added to the root module's `imports`). Existing files are skipped, never overwritten. Generated code uses the published package split: route decorators and pipes from `@galaxy-stack/orbit-core`, parameter/method decorators and `Catch` from `@galaxy-stack/orbit-common`, GraphQL decorators from `@galaxy-stack/orbit-graphql`, microservice decorators from `@galaxy-stack/orbit-microservices`.
 
 ## Development Server
 
 ```bash
 orbit dev
+orbit dev --port 3000
+orbit dev --entry src/main.ts
+orbit dev --transpile     # transpile once with Bun.Transpiler and report timing
 ```
 
-Features:
-- Hot Module Replacement (HMR)
-- Fast transpilation with Bun.Transpiler
-- Automatic restart on changes
-
-Options:
-- `--port <number>` - Port number (default: 3000)
-- `--host <string>` - Host address (default: localhost)
+Runs `bun run --watch <entry>` with inherited stdio; `--port` sets `process.env.PORT`. There is no `--watch` flag — watch mode is the default. Alias: `orbit d`.
 
 ## Building
 
 ```bash
 orbit build
+orbit build --minify
+orbit build --entry src/main.ts --outdir dist
 ```
 
-Options:
-- `--outdir <path>` - Output directory (default: dist)
-- `--minify` - Minify output
+Runs `bun build <entry> --outdir <outdir> --target bun` (`--minify` adds `--minify`). The target is fixed to Bun. Options: `-e, --entry`, `-o, --outdir`, `--minify`. Alias: `orbit b`.
 
 ## Testing
 
 ```bash
 orbit test
+orbit test --watch
+orbit test --coverage
+orbit test --pattern user
 ```
 
-Options:
-- `--watch` - Watch mode
-- `--coverage` - Generate coverage report
-
-## GraphQL Components
-
-```bash
-# Generate resolver
-orbit generate resolver users
-
-# Generate complete GraphQL resource
-orbit generate graphql-resource users
-```
-
-## Microservice Components
-
-```bash
-# Generate message handler
-orbit generate handler notifications
-
-# Generate microservice resource
-orbit generate microservice-resource orders
-```
-
-## Aliases
-
-| Full Command | Alias |
-|--------------|-------|
-| `generate` | `g` |
-| `controller` | `co` |
-| `service` | `s` |
-| `module` | `mo` |
-| `resource` | `res` |
-| `guard` | `gu` |
-| `pipe` | `pi` |
-| `interceptor` | `itc` |
-| `middleware` | `mi` |
-| `filter` | `f` |
-
-Example:
-
-```bash
-orbit g res users  # Same as: orbit generate resource users
-```
+Wraps `bun test` and exits with its status. Options: `-w, --watch`, `-c, --coverage`, `-p, --pattern <pattern>`. Alias: `orbit t`.
 
 ## NestJS Migration Tool
 
-The CLI includes a powerful migration tool to help you transition from NestJS projects to Orbit.
+The CLI includes a migration tool to help transition NestJS projects to Orbit.
 
 ### Analyze Project
-
-Before migrating, analyze your project for compatibility:
 
 ```bash
 orbit migrate analyze ./my-nestjs-app
 ```
 
-This will show:
-- NestJS dependencies found and their Orbit equivalents
-- Number of TypeScript files to process
-- Items requiring manual review (TypeORM, Passport, bcrypt, etc.)
-- Overall migration compatibility score
+Shows NestJS dependencies and their Orbit equivalents, files to process, items requiring manual review (TypeORM, Passport, bcrypt, …) and a compatibility summary.
 
 ### Full Migration
 
-Migrate your entire project:
-
 ```bash
-# Preview changes without modifying files
-orbit migrate ./my-nestjs-app --dry-run
-
-# Apply migration
-orbit migrate ./my-nestjs-app
-
-# Skip backup file creation
-orbit migrate ./my-nestjs-app --skip-backup
-
-# Verbose output
+orbit migrate ./my-nestjs-app --dry-run      # preview, no writes or backups
+orbit migrate ./my-nestjs-app                # apply
+orbit migrate ./my-nestjs-app --skip-backup  # do not write *.bak files
 orbit migrate ./my-nestjs-app --verbose
 ```
 
 ### Import-Only Migration
-
-If you only want to update import statements:
 
 ```bash
 orbit migrate imports ./my-nestjs-app
@@ -219,105 +173,36 @@ orbit migrate imports ./my-nestjs-app --dry-run
 
 ### What Gets Migrated
 
-#### Automatic Transformations
+The migration rewrites:
 
-| Before | After |
-|--------|-------|
-| `@nestjs/common` | `@galaxy-stack/orbit-common` |
-| `@nestjs/core` | `@galaxy-stack/orbit-core` |
-| `@nestjs/config` | `@galaxy-stack/orbit-config` |
-| `@nestjs/graphql` | `@galaxy-stack/orbit-graphql` |
-| `@nestjs/microservices` | `@galaxy-stack/orbit-microservices` |
-| `@nestjs/websockets` | `@galaxy-stack/orbit-websockets` |
-| `@nestjs/schedule` | `@galaxy-stack/orbit-schedule` |
-| `@nestjs/terminus` | `@galaxy-stack/orbit-terminus` |
-| `@nestjs/throttler` | `@galaxy-stack/orbit-throttler` |
-| `@nestjs/jwt` | `@galaxy-stack/orbit-auth` |
-| `@nestjs/passport` | `@galaxy-stack/orbit-auth` |
-| `@nestjs/cache-manager` | `@galaxy-stack/orbit-cache` |
-| `@nestjs/swagger` | `@galaxy-stack/orbit-swagger` |
-| `@nestjs/testing` | `@galaxy-stack/orbit-testing` |
-| `@nestjs/platform-express` | `@galaxy-stack/orbit-platform-bun` |
-| `@nestjs/platform-fastify` | `@galaxy-stack/orbit-platform-bun` |
-| `NestFactory.create()` | `BunFactory.create()` |
-| `NestFactory.createMicroservice()` | `BunFactory.createMicroservice()` |
+- `@nestjs/*` imports to `@galaxy-stack/orbit-*` (`@nestjs/common` splits into core + common; platform adapters map to `@galaxy-stack/orbit-platform-bun`; `@nestjs/testing` → `@galaxy-stack/orbit-testing`).
+- `NestFactory.create` to `OrbitFactory.create` (renames the import, strips the generic type argument); `NestFactory.createMicroservice` and `createApplicationContext` are reported with the real replacement (`MicroserviceFactory.create`, or `OrbitFactory.create` + `app.close()`).
+- `bcrypt.hash` / `bcrypt.compare` to `Bun.password.hash` / `Bun.password.verify`.
+- `AuthGuard('jwt')` to the DI-provided `AuthGuard` from `@galaxy-stack/orbit-auth`, warning to configure `AuthModule.forRoot({ jwt: { secret } })` and to add a `@UseFilters` filter whose `catch` tests `instanceof UnauthorizedException` for a 401 response (orbit-core ≤ 0.2.4 ignored `@Catch` metadata; 0.3.0 matches it). Non-JWT strategies warn that a custom guard is required (there is no `JwtAuthGuard` / `LocalAuthGuard`).
+- Platform types `NestExpressApplication` / `NestFastifyApplication` to `OrbitApplication`.
+- `package.json` dependencies (adds `@galaxy-stack/orbit-*`, drops `@nestjs/cli` / `@nestjs/schematics`, swaps `@nestjs/testing` for `@galaxy-stack/orbit-testing`; adds `reflect-metadata ^0.2.2` only when Nest dependencies were removed; `@nestjs/typeorm` / `@nestjs/mongoose` / `@nestjs/sequelize` are kept and flagged for manual review; a project with no NestJS dependencies is left untouched) and `src/main.ts` bootstrap imports.
+- Backs up modified files to `<file>.bak` unless `--skip-backup`; accepts relative or absolute paths.
 
-#### Code Transformations
-
-```typescript
-// Before
-import { NestFactory } from '@nestjs/core';
-const app = await NestFactory.create(AppModule);
-
-// After
-import { BunFactory } from '@galaxy-stack/orbit-core';
-const app = await BunFactory.create(AppModule);
-```
-
-```typescript
-// Before
-import * as bcrypt from 'bcrypt';
-const hash = await bcrypt.hash(password, 10);
-const valid = await bcrypt.compare(password, hash);
-
-// After
-const hash = await Bun.password.hash(password);
-const valid = await Bun.password.verify(password, hash);
-```
-
-#### Package.json Updates
-
-The migration tool will:
-- Replace `@nestjs/*` dependencies with `@galaxy-stack/orbit-*` equivalents
-- Add `reflect-metadata` if not present
-- Remove `@nestjs/cli` and `@nestjs/schematics`
-- Add `@galaxy-stack/orbit-testing` as dev dependency
+`orbit migrate` does **not** rewrite modules, controllers, DTOs or database code, and it writes **no** migration guide file — it prints per-file warnings (add `--verbose` to list every file and change). `@nestjs/common` imports are split automatically: route/DI decorators (`Controller`, `Get`, `Module`, `Injectable`, `Inject`, `Optional`, `Scope`, ...) go to `@galaxy-stack/orbit-core`, while parameter/method decorators, enhancers, exceptions and `Catch` go to `@galaxy-stack/orbit-common`.
 
 ### Items Requiring Manual Review
-
-The migration tool will warn you about these patterns:
 
 | Pattern | Recommended Action |
 |---------|-------------------|
 | TypeORM usage | Migrate to Drizzle ORM with `@galaxy-stack/orbit-database` |
-| Mongoose usage | Migrate to Drizzle MongoDB |
+| Mongoose usage | Migrate to Drizzle ORM |
 | PassportStrategy | Use `@galaxy-stack/orbit-auth` guards instead |
 | class-validator | Use Zod with `@galaxy-stack/orbit-validation` |
-| Platform-specific types | Review Bun.serve() usage |
+| Platform-specific types | Reviewed to `OrbitApplication` / `Bun.serve` usage |
 
 ### Post-Migration Steps
 
-1. Install dependencies:
-   ```bash
-   bun install
-   ```
-
-2. Update `tsconfig.json` if needed:
-   ```json
-   {
-     "compilerOptions": {
-       "target": "ESNext",
-       "module": "ESNext",
-       "moduleResolution": "bundler",
-       "experimentalDecorators": true,
-       "emitDecoratorMetadata": true
-     }
-   }
-   ```
-
-3. Start development server:
-   ```bash
-   bun run dev
-   ```
-
-4. Run tests:
-   ```bash
-   bun test
-   ```
+1. `bun install`
+2. Ensure `tsconfig.json` enables `experimentalDecorators` and `emitDecoratorMetadata`
+3. `bun run dev` (or `orbit dev`)
+4. `bun test`
 
 ### Migration Examples
-
-#### Complete Module Migration
 
 ```typescript
 // Before (NestJS)
@@ -347,8 +232,6 @@ import { DatabaseModule } from '@galaxy-stack/orbit-database';
 export class AppModule {}
 ```
 
-#### Authentication Migration
-
 ```typescript
 // Before (NestJS + Passport)
 import { UseGuards } from '@nestjs/common';
@@ -359,12 +242,18 @@ import { AuthGuard } from '@nestjs/passport';
 export class UsersController {}
 
 // After (Orbit)
-import { UseGuards } from '@galaxy-stack/orbit-common';
-import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
+import { UseGuards } from '@galaxy-stack/orbit-core';
+import { AuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(AuthGuard)
 @Controller('users')
 export class UsersController {}
 ```
 
-See the [Migration Guide](/guide/migration) for more detailed instructions.
+See the [Migration Guide](/guide/migration) for more detailed instructions and [@galaxy-stack/orbit-cli](/packages/cli) for the package reference.
+
+## Release & requirements
+
+`@galaxy-stack/orbit-cli` lives in its own repository, [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli) (current line **0.1.14**): a push to `main` runs its `.github/workflows/publish.yml`, which versions the pending changeset (`bunx changeset version`), commits the bump back, and publishes with `bunx changeset publish` via npm OIDC trusted publishing (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — no `NPM_TOKEN` is required. The monorepo `galaxy-orbit/packages` is the development workspace for the framework packages and is not the CLI publish source; see [Release & publishing](/guide/architecture#release-publishing) for the package release flow.
+
+Bun only — the CLI and every scaffolded project target Bun. The benchmark suite lives in the [orbit-cli repository](https://github.com/galaxy-orbit/orbit-cli) (`benchmarks/`) and is not part of the published CLI package.

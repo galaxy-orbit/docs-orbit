@@ -2,22 +2,24 @@
 
 ## What is Orbit?
 
-Orbit is a progressive backend framework optimized 100% for the [Bun](https://bun.sh) runtime. It follows NestJS-style patterns - modular architecture, decorator-based routing, and dependency injection - while leveraging Bun's native performance capabilities.
+Orbit is a progressive backend framework optimized for the [Bun](https://bun.sh) runtime. It follows NestJS-style patterns — modular architecture, decorator-based routing, and dependency injection — while leveraging Bun's native performance capabilities (`Bun.serve()`, `Bun.password`, native sockets).
+
+The project is a set of repositories: the private monorepo `galaxy-orbit/packages` is the development workspace for **38 public `@galaxy-stack/orbit-*` packages** plus 2 private workspace packages (`orbit-docs`, `orbit-vscode`); each public package is published from its own public repository `galaxy-orbit/orbit-<name>` (see [Release & publishing](/guide/architecture#release-publishing)), and the CLI (`@galaxy-stack/orbit-cli`) and MCP server (`@galaxy-stack/orbit-mcp`) live in separate `orbit-cli` / `orbit-mcp` repositories. See [Architecture & Status](/guide/architecture) for the full package map and known limitations.
 
 ## Why Orbit?
 
 ### Native Bun Performance
 
-Unlike frameworks that run on Node.js and use adapters, Orbit is built specifically for Bun:
+Unlike frameworks that run on Node.js through adapters, Orbit is built for Bun:
 
-- **Bun.serve()**: Native HTTP server without Express or Fastify overhead
-- **Bun.password**: Built-in password hashing using Argon2
-- **Native TCP sockets**: All microservice transports use Bun's native socket APIs
-- **Bun.Transpiler**: Hot reload with near-instant TypeScript compilation
+- **`Bun.serve()`**: Native HTTP server without Express or Fastify overhead
+- **`Bun.password`**: Built-in password hashing (Argon2id)
+- **Native sockets**: Microservice transports use Bun's native TCP/WebSocket/HTTP primitives
+- **`Bun.Transpiler` / `bun build`**: Fast TypeScript execution and bundling
 
 ### Familiar Patterns
 
-If you've used NestJS, you'll feel right at home:
+If you've used NestJS, you'll feel at home:
 
 ```typescript
 @Controller('users')
@@ -41,81 +43,60 @@ class UserController {
 }
 ```
 
-### Complete Feature Set
+### Feature Set
 
-Orbit provides everything you need to build production-ready applications:
-
-- **Core**: Modules, Controllers, Providers, DI Container
-- **Pipeline**: Middleware, Guards, Pipes, Interceptors, Exception Filters
-- **Database**: Drizzle ORM integration with Repository pattern
-- **GraphQL**: Code-first with DataLoader and Subscriptions
-- **Microservices**: 6 transport protocols (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC)
-- **WebSocket**: Gateway with decorators
-- **Security**: JWT, Rate Limiting, Helmet, CSRF, Sanitization
-- **Observability**: Tracing, Metrics, Structured Logging
-- **DevTools**: CLI, VS Code Extension, Dashboard
+- **Core**: Modules, Controllers, Providers, DI Container (singleton/request/transient scopes, scope bubbling), global enhancers (`APP_*` and `useGlobal*`)
+- **Pipeline**: Middleware, Guards, Pipes, Interceptors, Exception Filters (Promise-based, `@Catch(...types)` matching)
+- **HTTP**: Route/param decorators incl. `@HostParam`, `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static assets, CORS, secure headers by default
+- **Validation**: Zod via `ValidationPipe` / `ZodValidationPipe` and transform decorators; DTO derivation via `@galaxy-stack/orbit-mapped-types`
+- **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot (async/await, no RxJS)
+- **GraphQL**: Code-first schema, DataLoader, subscriptions, Federation v2
+- **Database**: Drizzle ORM integration with Repository pattern, transactions and migrations
+- **Microservices**: 6 transports (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC) implemented natively
+- **WebSocket**: Gateways with `@SubscribeMessage`, `@WebSocketServer`, lifecycle hooks
+- **Security**: JWT authentication, rate limiting (in-memory/Redis), Helmet-style headers, CSRF, sanitization, API keys
+- **Observability**: Tracing, Prometheus metrics, structured logging, health checks
+- **DevTools**: CLI, VS Code extension, MCP server for AI agents, devtools dashboard + React dashboard, docs playground/SDK generator
 
 ## Architecture Overview
 
+```text
+HTTP Request ──▶ CORS ─▶ NestModule middleware ─▶ app.use() middleware
+                    │
+                    ▼
+              Global guards ─▶ Controller guards ─▶ Method guards
+                    │
+                    ▼
+              Global interceptors ─▶ Controller ─▶ Method ─▶ Handler
+                    │                     (pipes wrap the handler:
+                    ▼                      global → controller → method → inline)
+              Exception filters (global → controller → method, @Catch matching)
 ```
-┌─────────────────────────────────────────────────────┐
-│                    Application                       │
-├─────────────────────────────────────────────────────┤
-│                                                      │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │
-│  │   HTTP   │  │ WebSocket│  │   Microservice   │  │
-│  │ Requests │  │ Messages │  │     Messages     │  │
-│  └────┬─────┘  └────┬─────┘  └────────┬─────────┘  │
-│       │             │                  │            │
-│       └─────────────┴──────────────────┘            │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │     Request Pipeline      │                │
-│       │  Middleware → Guards →    │                │
-│       │  Pipes → Interceptors     │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │       Controllers         │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │        Services           │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │      Repositories         │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │        Database           │                │
-│       └───────────────────────────┘                │
-│                                                      │
-└─────────────────────────────────────────────────────┘
-```
+
+Modules are compiled into a single DI container (no module encapsulation yet); controllers are discovered from every module and registered on the router. See [Architecture & Status](/guide/architecture) for details and current limitations.
 
 ## Comparison with NestJS
 
 | Feature | Orbit | NestJS |
-|---------|-----------|--------|
-| Runtime | Bun | Node.js |
-| HTTP Server | Bun.serve() | Express/Fastify |
-| Module System | ✅ | ✅ |
-| Dependency Injection | ✅ | ✅ |
+|---------|-------|--------|
+| Runtime | Bun (native) | Node.js |
+| HTTP Server | `Bun.serve()` | Express/Fastify |
+| Module System | ✅ (flat container; no encapsulation yet) | ✅ (encapsulated) |
+| Dependency Injection | ✅ + scope bubbling | ✅ |
 | Decorators | ✅ | ✅ |
-| Guards/Pipes/Interceptors | ✅ | ✅ |
-| Microservices | Native TCP | External libs |
+| Guards/Pipes/Interceptors/Filters | ✅ Promise-based | ✅ RxJS-based |
+| Microservices | 6 native transports | External libs |
 | GraphQL | ✅ | ✅ |
 | WebSocket | ✅ | ✅ |
-| Cold Start | ~10ms | ~100ms |
+| CLI / MCP | ✅ (Bun-only CLI, stdio MCP, skills) | ✅ Nest CLI |
+| CQRS | ✅ (no sagas) | ✅ (@nestjs/cqrs) |
+| Versioning | Standalone manager (not wired to router yet) | ✅ |
 | External Dependencies | Minimal | Many |
 
 ## Requirements
 
-- **Bun** >= 1.0.0
-- **TypeScript** >= 5.0.0
-
-TypeScript configuration must include:
+- **Bun** >= 1.0.0 (developed and tested on Bun 1.4.x)
+- **TypeScript** >= 5.0.0 (for decorator metadata, enable `experimentalDecorators` and `emitDecoratorMetadata`; optional with Bun's transpiler but required for `tsc`)
 
 ```json
 {
@@ -128,4 +109,7 @@ TypeScript configuration must include:
 
 ## Next Steps
 
-Ready to get started? Head to the [Quick Start](/guide/quick-start) guide to create your first Orbit application.
+- [Quick Start](/guide/quick-start) — create your first application
+- [Project Structure](/guide/project-structure) — how to organise a project
+- [Architecture & Status](/guide/architecture) — package layers, runtimes, known limitations
+- [Modules](/guide/modules), [Controllers](/guide/controllers), [Providers](/guide/providers)

@@ -5,34 +5,37 @@ Guard xác định xem một yêu cầu có được xử lý bởi trình xử 
 ## Guard cơ bản
 
 ```typescript
-import { Injectable, CanActivate, ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Injectable, type CanActivate, type ExecutionContext } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<Request>();
     const token = request.headers.get('authorization');
-    
+
     if (!token) {
       return false;
     }
-    
+
     // Xác thực token
     return this.validateToken(token);
   }
 
   private async validateToken(token: string): Promise<boolean> {
-    // Logic xác thực token
     return true;
   }
 }
 ```
+
+Guard trả `false` tạo ra `403 Forbidden`. Guard cũng có thể ném `HttpException` (ví dụ `UnauthorizedException`) — status của ngoại lệ đó được dùng. Guard được resolve qua container nếu đã đăng ký provider (nên constructor injection hoạt động); ngược lại Orbit tự khởi tạo trực tiếp.
 
 ## Sử dụng Guard
 
 ### Cấp độ Controller
 
 ```typescript
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+
 @Controller('users')
 @UseGuards(AuthGuard)
 export class UserController {
@@ -63,21 +66,47 @@ export class UserController {
 
 ### Guard toàn cục
 
+Có hai cách tương thích NestJS để đăng ký guard toàn cục:
+
+1. **Provider `APP_GUARD`** — được thu thập từ mọi module trong cây (module gốc trước, rồi các import theo chiều sâu). Hỗ trợ `useClass`, `useValue`, `useFactory`, `useExisting` và dạng class viết tắt; `useValue`/`useFactory` có thể trả một instance hoặc mảng instance. Được resolve qua DI ở mỗi yêu cầu.
+
+```typescript
+import { Module, APP_GUARD } from '@galaxy-stack/orbit-core';
+import { ThrottlerGuard } from '@galaxy-stack/orbit-throttler';
+
+@Module({
+  providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    // nhiều provider APP_GUARD trong cùng module hoặc module khác đều được thu thập
+    // ThrottlerModule cung cấp ThrottlerGuard đã cấu hình: dùng useExisting thay vì useClass
+    { provide: APP_GUARD, useExisting: ThrottlerGuard },
+  ],
+})
+export class AppModule {}
+```
+
+2. **`app.useGlobalGuards(...guards)`** — gọi trực tiếp trên `OrbitApplication` trước khi có yêu cầu. Nhận class hoặc instance (cả mảng), trả về app để chain, và chạy sau toàn bộ guard `APP_GUARD`.
+
 ```typescript
 const app = await BunFactory.create(AppModule);
-app.useGlobalGuards(new AuthGuard());
+app.useGlobalGuards(new AuthGuard(), LoggingGuard);
+await app.listen(3000);
 ```
+
+`app.getGlobalEnhancers()` trả ảnh chụp các enhancer toàn cục đã đăng ký (token + instance) — hữu ích khi kiểm thử.
 
 ## Kiểm soát truy cập dựa trên vai trò
 
+`@galaxy-stack/orbit-auth` có sẵn `Roles(...roles)` và `@Public()`; để tự định nghĩa metadata hãy dùng `SetMetadata`:
+
 ```typescript
-// roles.decorator.ts
-import { SetMetadata } from '@galaxy-stack/orbit-core';
+// roles.guard.ts
+import { Injectable, type CanActivate, type ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Reflector, SetMetadata } from '@galaxy-stack/orbit-core';
 
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
 
-// roles.guard.ts
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
@@ -92,8 +121,8 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const { user } = context.switchToHttp().getRequest();
-    return requiredRoles.some(role => user.roles?.includes(role));
+    const request = context.switchToHttp().getRequest<{ user?: { roles?: string[] } }>();
+    return requiredRoles.some((role) => request.user?.roles?.includes(role));
   }
 }
 ```
@@ -101,6 +130,9 @@ export class RolesGuard implements CanActivate {
 Sử dụng:
 
 ```typescript
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { Roles } from '@galaxy-stack/orbit-auth';
+
 @Controller('admin')
 @UseGuards(AuthGuard, RolesGuard)
 export class AdminController {
@@ -120,63 +152,58 @@ export class AdminController {
 
 ## Guard xác thực JWT
 
+`@galaxy-stack/orbit-auth` cung cấp sẵn `JwtAuthGuard` (được `AuthModule.forRoot` đăng ký), đọc header `Authorization: Bearer <token>`, xác minh bằng `JwtService`, gắn `request.user` và thực thi `@Public()` / `@Roles(...)`:
+
 ```typescript
-import { JwtService } from '@galaxy-stack/orbit-auth';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, CurrentUser, type JwtPayload } from '@galaxy-stack/orbit-auth';
 
-@Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(private jwtService: JwtService) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractToken(request);
-
-    if (!token) {
-      throw new UnauthorizedException('Missing token');
-    }
-
-    try {
-      const payload = await this.jwtService.verify(token);
-      request.user = payload;
-      return true;
-    } catch {
-      throw new UnauthorizedException('Invalid token');
-    }
+@Controller('profile')
+@UseGuards(JwtAuthGuard)
+export class ProfileController {
+  @Get()
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
   }
 
-  private extractToken(request: Request): string | null {
-    const auth = request.headers.get('authorization');
-    if (!auth?.startsWith('Bearer ')) return null;
-    return auth.slice(7);
+  @Get('email')
+  email(@CurrentUser('email') email: string) {
+    return { email };
   }
 }
 ```
 
+`JwtAuthGuard` ném `UnauthorizedException` (401) khi thiếu/sai token và `ForbiddenException` (403) khi sai vai trò. Xem [@galaxy-stack/orbit-auth](/vi/packages/auth) cho cách khởi tạo độc lập và các tùy chọn.
+
 ## Kết hợp nhiều Guard
 
-Guard thực thi theo thứ tự. Tất cả phải trả về true:
+Guard thực thi theo thứ tự và tất cả phải trả `true` (hoặc ném `HttpException`):
 
 ```typescript
-@UseGuards(AuthGuard, RolesGuard, ThrottleGuard)
+@UseGuards(AuthGuard, RolesGuard, ThrottlerGuard)
 @Controller('protected')
 export class ProtectedController {}
 ```
 
 ## Thứ tự thực thi Guard
 
-1. Guard toàn cục
-2. Guard controller
-3. Guard phương thức
+1. Guard toàn cục: provider `APP_GUARD` (theo thứ tự thu thập), rồi instance `app.useGlobalGuards()`
+2. Guard cấp controller (`@UseGuards` trên lớp)
+3. Guard cấp phương thức (`@UseGuards` trên handler)
 
 ```typescript
-// Guard toàn cục chạy trước
-app.useGlobalGuards(new LoggingGuard());
+const app = await BunFactory.create(AppModule);
+app.useGlobalGuards(new LoggingGuard()); // chạy đầu tiên
 
-@UseGuards(AuthGuard) // Sau đó là guard controller
+@UseGuards(AuthGuard) // rồi guard controller
 @Controller('users')
 export class UserController {
   @Get(':id')
-  @UseGuards(OwnerGuard) // Cuối cùng là guard phương thức
+  @UseGuards(OwnerGuard) // cuối cùng là guard phương thức
   findOne() {}
 }
 ```
+
+Guard cũng có thể đặt header phản hồi qua `context.getResponse()` (`setHeader(name, value)` / `header(name, value)` trên `OrbitResponse` của từng request); các header đó được gộp vào response cuối, kể cả từ chối 401/403 và ngoại lệ ném ra (vd. header rate-limit và `Retry-After`).
+
+Xem [api/pipeline-interfaces](/vi/api/pipeline-interfaces) cho hợp đồng `CanActivate` / `ExecutionContext`.

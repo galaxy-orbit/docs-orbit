@@ -44,15 +44,22 @@ export class AppModule {}
 export class AppModule {}
 ```
 
+`CacheModule.register(options?)` (alias `CacheModule.forRoot(options?)`) cũng có `registerAsync({ imports?, useFactory, inject?, isGlobal? })`. Module cung cấp và export `CACHE_SERVICE`, `CACHE_MANAGER`, `CacheService` (alias `Cache`) và `CacheInterceptor`. `CacheModuleOptions`: `store?: CacheStore | 'memory' | 'redis'`, `ttl?`, `max?`, `host?`, `port?`, `password?`, `db?`, `url?` (`redis://[:password@]host:port[/db]`), `keyPrefix?`, `isGlobal?` (module **không** global trừ khi bạn truyền `isGlobal: true`).
+
+`RedisStore` dùng parser RESP2 tăng dần (an toàn khi phân mảnh/gộp gói), chạy `AUTH`/`SELECT` khi kết nối, gắn `keyPrefix` cho mọi lệnh, bỏ prefix khi trả `keys()`, và nhận `commandTimeoutMs?` (mặc định 5000). `MemoryStore` hỗ trợ `max` (LRU) và glob `keys()` `*`/`?` với ký tự regex coi là literal, kèm `cleanup()`/`size()`.
+
+::: info Test Redis live
+`RedisStore` được unit test trên socket RESP giả; bộ test Redis thật chưa nằm trong lần chạy test mặc định. Hãy kiểm `RedisStore` với Redis của bạn trước khi dùng production.
+
 ## Sử dụng dịch vụ bộ nhớ đệm
 
 ```typescript
-import { Injectable, Inject, CACHE_MANAGER } from '@galaxy-stack/orbit-core';
-import { Cache } from '@galaxy-stack/orbit-cache';
+import { Injectable, Inject } from '@galaxy-stack/orbit-core';
+import { CacheService, CACHE_MANAGER } from '@galaxy-stack/orbit-cache';
 
 @Injectable()
 export class UserService {
-  constructor(@Inject(CACHE_MANAGER) private cache: Cache) {}
+  constructor(@Inject(CACHE_MANAGER) private cache: CacheService) {}
 
   async findOne(id: string) {
     const cacheKey = `user:${id}`;
@@ -81,10 +88,14 @@ export class UserService {
 }
 ```
 
-## Bộ nhớ đệm dựa trên Decorator
+`CACHE_MANAGER` là chuỗi `'CACHE_MANAGER'` (tương thích NestJS) và resolve tới cùng instance `CacheService` như `CACHE_SERVICE` (một Symbol). `get` trả về `undefined` khi không có; `set(key, value, ttl?)` nhận TTL tính bằng giây; `del(key)` chỉ xoá một khoá.
+
+## Decorator bộ nhớ đệm
+
+Các decorator chỉ ghi metadata; `CacheInterceptor` đọc metadata đó khi chạy:
 
 ```typescript
-import { Cacheable, CacheEvict, CachePut } from '@galaxy-stack/orbit-cache';
+import { Cacheable, CacheEvict, CachePut, CacheTTL } from '@galaxy-stack/orbit-cache';
 
 @Injectable()
 export class ProductService {
@@ -93,35 +104,55 @@ export class ProductService {
     return this.productRepository.findAll();
   }
 
-  @Cacheable({ key: (id) => `product:${id}`, ttl: 300 })
+  @Cacheable({ key: (request: Request) => `product:${new URL(request.url).pathname}`, ttl: 300 })
   findOne(id: string) {
     return this.productRepository.findOne(id);
   }
 
-  @CacheEvict({ key: 'products' })
-  @CachePut({ key: (id) => `product:${id}` })
+  @CacheEvict('products') // xoá products:GET:/products và cả họ products:*
   update(id: string, data: UpdateProductDto) {
     return this.productRepository.update(id, data);
   }
 
-  @CacheEvict({ key: (id) => `product:${id}` })
+  @CacheEvict('products')
   remove(id: string) {
     return this.productRepository.remove(id);
   }
 }
 ```
 
+- `@Cacheable({ key, ttl })` là alias của `@UseCache({ key, ttl })` và đặt metadata get-cache.
+- `@CacheKey(key)` và `@CacheTTL(ttl)` đặt key/TTL cho cache đọc.
+- `@CacheEvict(key | keys | { key })` ghi các key cần xoá; `@CachePut(key | { key })` ghi key để lưu kết quả handler.
+- Khi không có `key`, decorator không tạo metadata có ý nghĩa — hãy luôn truyền `key`.
+
+::: info Cách suy khoá cache
+Trong request Orbit thật, `context.getArgs()` là `[request, orbitResponse, next]` — giá trị tham số của handler **không** nằm trong mảng đó. `CacheInterceptor` suy khoá như sau:
+
+- **`@CacheKey('product')` tĩnh được scope theo URL**: khoá entry là `<base>:<METHOD>:<pathname><search>` — vd. `GET /products/1` → `product:GET:/products/1`, `GET /products/1?x=1` → `product:GET:/products/1?x=1`. Tách theo URL là tự động (đã kiểm chứng: `/p/1` và `/p/2` có entry riêng). `GET /products` không tham số thành `products:GET:/products`.
+- **Hàm key** `(…args) => string` nhận `(request, response, next)`, **không phải** tham số handler, và chuỗi trả về được dùng **nguyên văn** (không thêm hậu tố). Hãy dựng key từ URL hoặc thuộc tính request: `@CacheKey((request: Request) => 'product:' + new URL(request.url).pathname)`.
+- **`@CacheEvict`** với key tĩnh `base` xoá đúng khoá `base` cộng toàn bộ họ `base:*` (mọi method/URL), và key wildcard như `'product:*'` được mở rộng qua `keys()` + `mdel()`. Đã kiểm chứng: `@CacheEvict('product')` xoá cả `product:GET:/p/1` lẫn `product:GET:/p/2`.
+- **`@CachePut`** dùng cùng cách suy khoá như `@CacheKey` (key tĩnh thành `<base>:<METHOD>:<pathname><search>`, hàm key nguyên văn). Vì scope gồm method + path, `@CachePut('product')` trên `POST /products/:id` ghi vào `product:POST:/products/<id>` và **không** được handler `GET /products/:id` keyed `product` đọc — hãy dùng chung hàm key (nguyên văn) khi hai route cần đọc/ghi cùng entry, hoặc dựa vào `@CacheEvict('product')` xoá cả họ.
+- Interceptor là `CacheInterceptor` từ `@galaxy-stack/orbit-cache` (không phải core), được resolve qua DI khi import `CacheModule`.
+- Context mock/unit mà `getArgs()` không có Web `Request` giữ hành vi cũ: key tĩnh thêm hậu tố hash args, hàm key nhận args thô.
+
+::: warning Chuyển từ ≤ 0.1.10
+`orbit-cache` 0.1.11 đưa vào key tĩnh scope theo URL. Ở **0.1.10 trở về trước**, `@CacheKey('product')` tĩnh luôn được lưu dưới `product:<hash-args>` (hash của `getArgs()`); 0.1.11 đọc `product:GET:/products/1`, nên entry ghi trước khi nâng cấp sẽ không được tra theo key mới. Hãy xoá cache hoặc chạy `@CacheEvict('product')` / `cache.del(...)` một lần sau khi nâng cấp (hoặc dùng hàm key — nguyên văn ở mọi phiên bản). Hậu tố hash args cũ chỉ còn cho context không phải HTTP (không có Web `Request`).
+:::
+
 ## Interceptor bộ nhớ đệm
 
-Tự động bộ nhớ đệm các yêu cầu GET:
+Tự động bộ nhớ đệm các yêu cầu qua `CacheInterceptor` (lấy từ DI hoặc truyền instance). `UseInterceptors`/controller đến từ `@galaxy-stack/orbit-core`:
 
 ```typescript
-import { UseInterceptors, CacheInterceptor, CacheTTL, CacheKey } from '@galaxy-stack/orbit-cache';
+import { Controller, Get, UseInterceptors } from '@galaxy-stack/orbit-core';
+import { CacheInterceptor, CacheTTL, CacheKey } from '@galaxy-stack/orbit-cache';
 
 @Controller('products')
 @UseInterceptors(CacheInterceptor)
 export class ProductController {
   @Get()
+  @CacheKey('products')
   @CacheTTL(600)
   findAll() {
     return this.productService.findAll();
@@ -135,6 +166,8 @@ export class ProductController {
   }
 }
 ```
+
+`CacheInterceptor` cần `CacheService`; nó được đăng ký sẵn khi import `CacheModule.register(...)`. Xoá cache chạy trước handler, lưu cache chạy sau handler; có thể kết hợp `@CacheEvict` + `@CachePut` trên cùng phương thức.
 
 ## Mẫu bộ nhớ đệm
 
@@ -151,6 +184,12 @@ async getData(key: string) {
   
   return data;
 }
+```
+
+Hoặc dùng gọn với `wrap`:
+
+```typescript
+const data = await this.cache.wrap('key', () => this.fetchFromDb(key), 300);
 ```
 
 ### Write-Through
@@ -178,27 +217,32 @@ async updateData(key: string, value: any) {
 await cache.del('user:123');
 
 // Xóa nhiều khóa
-await cache.del(['user:123', 'user:456']);
+await cache.mdel('user:123', 'user:456');
 
 // Xóa tất cả bộ nhớ đệm
 await cache.reset();
 
-// Hủy theo mẫu (chỉ Redis)
-await cache.delByPattern('user:*');
+// Hủy theo mẫu (lấy danh sách khoá rồi xoá)
+const keys = await cache.keys('user:*');
+if (keys.length > 0) await cache.mdel(...keys);
+
+// Kiểm tra tồn tại
+if (await cache.has('user:123')) { /* ... */ }
+
+// Đọc/ghi nhiều khoá
+const [a, b] = await cache.mget('k1', 'k2');
+await cache.mset([{ key: 'k1', value: 1, ttl: 60 }, { key: 'k2', value: 2 }]);
 ```
 
 ## Chiến lược TTL
 
 ```typescript
 // TTL ngắn cho dữ liệu thay đổi thường xuyên
-@Cacheable({ ttl: 60 }) // 1 phút
+@Cacheable({ key: 'users', ttl: 60 }) // 1 phút
 
 // TTL trung bình cho dữ liệu bán tĩnh
-@Cacheable({ ttl: 3600 }) // 1 giờ
+@Cacheable({ key: 'products', ttl: 3600 }) // 1 giờ
 
 // TTL dài cho dữ liệu tĩnh
-@Cacheable({ ttl: 86400 }) // 24 giờ
-
-// Không hết hạn
-@Cacheable({ ttl: 0 })
+@Cacheable({ key: 'catalog', ttl: 86400 }) // 24 giờ
 ```

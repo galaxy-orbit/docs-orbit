@@ -1,38 +1,41 @@
 # Guards
 
-Guards determine whether a request will be handled by the route handler. They are commonly used for authentication and authorization.
+Guards decide whether a request reaches the route handler. They are commonly used for authentication and authorization.
 
 ## Basic Guard
 
 ```typescript
-import { Injectable, CanActivate, ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Injectable, type CanActivate, type ExecutionContext } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
+    const request = context.switchToHttp().getRequest<Request>();
     const token = request.headers.get('authorization');
-    
+
     if (!token) {
       return false;
     }
-    
+
     // Validate token
     return this.validateToken(token);
   }
 
   private async validateToken(token: string): Promise<boolean> {
-    // Token validation logic
     return true;
   }
 }
 ```
+
+A guard returning `false` produces `403 Forbidden`. A guard may also throw an `HttpException` (for example `UnauthorizedException`) — its status is used. Guards are resolved through the container when registered (so constructor injection works); otherwise Orbit instantiates them directly.
 
 ## Using Guards
 
 ### Controller Level
 
 ```typescript
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+
 @Controller('users')
 @UseGuards(AuthGuard)
 export class UserController {
@@ -63,21 +66,47 @@ export class UserController {
 
 ### Global Guards
 
+There are two NestJS-compatible ways to register global guards:
+
+1. **`APP_GUARD` provider** — collected from every module in the tree (root first, then imports depth-first). Supports `useClass`, `useValue`, `useFactory`, `useExisting` and class shorthand; `useValue`/`useFactory` may return an instance or an array of instances. Resolved through DI on each request.
+
+```typescript
+import { Module, APP_GUARD } from '@galaxy-stack/orbit-core';
+import { ThrottlerGuard } from '@galaxy-stack/orbit-throttler';
+
+@Module({
+  providers: [
+    { provide: APP_GUARD, useClass: AuthGuard },
+    // multiple APP_GUARD providers in the same or different modules are all collected
+    // ThrottlerModule provides a configured ThrottlerGuard: alias it instead of useClass
+    { provide: APP_GUARD, useExisting: ThrottlerGuard },
+  ],
+})
+export class AppModule {}
+```
+
+2. **`app.useGlobalGuards(...guards)`** — imperative, called on the `OrbitApplication` before requests arrive. Accepts classes or instances (also arrays), is chainable, and runs after all `APP_GUARD` guards.
+
 ```typescript
 const app = await BunFactory.create(AppModule);
-app.useGlobalGuards(new AuthGuard());
+app.useGlobalGuards(new AuthGuard(), LoggingGuard);
+await app.listen(3000);
 ```
+
+`app.getGlobalEnhancers()` returns a snapshot of registered global enhancers (tokens + instances) — useful in tests.
 
 ## Role-Based Access Control
 
+`@galaxy-stack/orbit-auth` ships `Roles(...roles)` and `@Public()`; to define your own metadata use `SetMetadata`:
+
 ```typescript
-// roles.decorator.ts
-import { SetMetadata } from '@galaxy-stack/orbit-core';
+// roles.guard.ts
+import { Injectable, type CanActivate, type ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Reflector, SetMetadata } from '@galaxy-stack/orbit-core';
 
 export const ROLES_KEY = 'roles';
 export const Roles = (...roles: string[]) => SetMetadata(ROLES_KEY, roles);
 
-// roles.guard.ts
 @Injectable()
 export class RolesGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
@@ -92,8 +121,8 @@ export class RolesGuard implements CanActivate {
       return true;
     }
 
-    const { user } = context.switchToHttp().getRequest();
-    return requiredRoles.some(role => user.roles?.includes(role));
+    const request = context.switchToHttp().getRequest<{ user?: { roles?: string[] } }>();
+    return requiredRoles.some((role) => request.user?.roles?.includes(role));
   }
 }
 ```
@@ -101,6 +130,9 @@ export class RolesGuard implements CanActivate {
 Usage:
 
 ```typescript
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { Roles } from '@galaxy-stack/orbit-auth';
+
 @Controller('admin')
 @UseGuards(AuthGuard, RolesGuard)
 export class AdminController {
@@ -120,63 +152,58 @@ export class AdminController {
 
 ## JWT Authentication Guard
 
+`@galaxy-stack/orbit-auth` provides a built-in `JwtAuthGuard` (registered by `AuthModule.forRoot`) that reads the `Authorization: Bearer <token>` header, verifies the token with `JwtService`, sets `request.user`, and enforces `@Public()` / `@Roles(...)`:
+
 ```typescript
-import { JwtService } from '@galaxy-stack/orbit-auth';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, CurrentUser, type JwtPayload } from '@galaxy-stack/orbit-auth';
 
-@Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(private jwtService: JwtService) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractToken(request);
-
-    if (!token) {
-      throw new UnauthorizedException('Missing token');
-    }
-
-    try {
-      const payload = await this.jwtService.verify(token);
-      request.user = payload;
-      return true;
-    } catch {
-      throw new UnauthorizedException('Invalid token');
-    }
+@Controller('profile')
+@UseGuards(JwtAuthGuard)
+export class ProfileController {
+  @Get()
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
   }
 
-  private extractToken(request: Request): string | null {
-    const auth = request.headers.get('authorization');
-    if (!auth?.startsWith('Bearer ')) return null;
-    return auth.slice(7);
+  @Get('email')
+  email(@CurrentUser('email') email: string) {
+    return { email };
   }
 }
 ```
 
+`JwtAuthGuard` throws `UnauthorizedException` (401) for a missing/invalid token and `ForbiddenException` (403) for a role mismatch. See [@galaxy-stack/orbit-auth](/packages/auth) for standalone construction and options.
+
 ## Combining Multiple Guards
 
-Guards execute in order. All must return true:
+Guards execute in order and all must return `true` (or throw an `HttpException`):
 
 ```typescript
-@UseGuards(AuthGuard, RolesGuard, ThrottleGuard)
+@UseGuards(AuthGuard, RolesGuard, ThrottlerGuard)
 @Controller('protected')
 export class ProtectedController {}
 ```
 
 ## Guard Execution Order
 
-1. Global guards
-2. Controller guards
-3. Method guards
+1. Global guards: `APP_GUARD` providers (collection order), then `app.useGlobalGuards()` instances
+2. Controller guards (`@UseGuards` on the class)
+3. Method guards (`@UseGuards` on the handler)
 
 ```typescript
-// Global guard runs first
-app.useGlobalGuards(new LoggingGuard());
+const app = await BunFactory.create(AppModule);
+app.useGlobalGuards(new LoggingGuard()); // runs first
 
-@UseGuards(AuthGuard) // Then controller guard
+@UseGuards(AuthGuard) // then controller guard
 @Controller('users')
 export class UserController {
   @Get(':id')
-  @UseGuards(OwnerGuard) // Finally method guard
+  @UseGuards(OwnerGuard) // finally method guard
   findOne() {}
 }
 ```
+
+A guard can also set response headers through `context.getResponse()` (`setHeader(name, value)` / `header(name, value)` on the per-request `OrbitResponse`); those headers are merged into the final response, including 401/403 rejections and thrown exceptions (e.g. rate-limit headers and `Retry-After`).
+
+See [api/pipeline-interfaces](/api/pipeline-interfaces) for the `CanActivate` / `ExecutionContext` contracts.

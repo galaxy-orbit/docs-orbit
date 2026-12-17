@@ -1,6 +1,6 @@
 # Testing
 
-Orbit provides comprehensive testing utilities for unit and integration tests.
+Orbit provides comprehensive testing utilities for unit and integration testing.
 
 ## Installation
 
@@ -9,6 +9,8 @@ bun add -d @galaxy-stack/orbit-testing
 ```
 
 ## Unit Testing
+
+`Test.createTestingModule({ providers, controllers, imports? })` returns a builder with async `compile()` and `overrideProvider/overrideGuard/overrideInterceptor/overridePipe` methods (each returns an `OverrideProvider` with `useValue`, `useClass`, `useFactory`). `TestingModule.get()`/`getService()` are both async.
 
 ### Testing Services
 
@@ -19,7 +21,7 @@ import { UserRepository } from './user.repository';
 
 describe('UserService', () => {
   let userService: UserService;
-  let userRepository: jest.Mocked<UserRepository>;
+  let userRepository: { findAll: any; findOne: any; create: any };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -28,42 +30,32 @@ describe('UserService', () => {
         {
           provide: UserRepository,
           useValue: {
-            findAll: jest.fn(),
-            findOne: jest.fn(),
-            create: jest.fn(),
+            findAll: async () => [],
+            findOne: async () => null,
+            create: async (data: any) => ({ id: 1, ...data }),
           },
         },
       ],
     }).compile();
 
-    userService = module.get(UserService);
-    userRepository = module.get(UserRepository);
+    userService = await module.get(UserService);
+    userRepository = await module.get(UserRepository);
   });
 
   it('should return all users', async () => {
     const users = [{ id: 1, name: 'John' }];
-    userRepository.findAll.mockResolvedValue(users);
+    userRepository.findAll = async () => users;
 
     const result = await userService.findAll();
 
     expect(result).toEqual(users);
-    expect(userRepository.findAll).toHaveBeenCalled();
-  });
-
-  it('should create a user', async () => {
-    const newUser = { name: 'Jane', email: 'jane@example.com' };
-    const createdUser = { id: 1, ...newUser };
-    userRepository.create.mockResolvedValue(createdUser);
-
-    const result = await userService.create(newUser);
-
-    expect(result).toEqual(createdUser);
-    expect(userRepository.create).toHaveBeenCalledWith(newUser);
   });
 });
 ```
 
 ### Testing Controllers
+
+Controllers are resolved through the container; you can call methods directly or use `createHttpServer()` (see HTTP Testing below):
 
 ```typescript
 import { Test } from '@galaxy-stack/orbit-testing';
@@ -72,7 +64,6 @@ import { UserService } from './user.service';
 
 describe('UserController', () => {
   let controller: UserController;
-  let userService: jest.Mocked<UserService>;
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -81,25 +72,20 @@ describe('UserController', () => {
         {
           provide: UserService,
           useValue: {
-            findAll: jest.fn(),
-            findOne: jest.fn(),
-            create: jest.fn(),
+            findAll: async () => [{ id: 1, name: 'John' }],
+            findOne: async (id: string) => ({ id, name: 'John' }),
+            create: async (data: any) => ({ id: 1, ...data }),
           },
         },
       ],
     }).compile();
 
-    controller = module.get(UserController);
-    userService = module.get(UserService);
+    controller = await module.get(UserController);
   });
 
   it('should return all users', async () => {
-    const users = [{ id: 1, name: 'John' }];
-    userService.findAll.mockResolvedValue(users);
-
     const result = await controller.findAll();
-
-    expect(result).toEqual(users);
+    expect(result).toHaveLength(1);
   });
 });
 ```
@@ -107,6 +93,8 @@ describe('UserController', () => {
 ## Mocking
 
 ### Using createMock
+
+`createMock(partial)` returns an object typed `T` (a partial replacement, not a jest-style auto-mock):
 
 ```typescript
 import { createMock } from '@galaxy-stack/orbit-testing';
@@ -118,20 +106,25 @@ const mockUserService = createMock<UserService>({
 
 ### Using createSpyOn
 
+`createSpyOn(obj, method)` returns `{ calls, mockReturnValue, mockImplementation }`:
+
 ```typescript
 import { createSpyOn } from '@galaxy-stack/orbit-testing';
 
 const spy = createSpyOn(userService, 'findAll');
-spy.mockResolvedValue([{ id: 1, name: 'John' }]);
+spy.mockReturnValue([{ id: 1, name: 'John' }]);
 
-// Later
-expect(spy).toHaveBeenCalled();
+await userService.findAll();
+
+expect(spy.calls).toHaveLength(1);
 ```
 
 ## Testing Guards
 
+`createMockExecutionContext(options?)` creates a Nest/Orbit-style `ExecutionContext` for guards, interceptors and pipes:
+
 ```typescript
-import { Test } from '@galaxy-stack/orbit-testing';
+import { Test, createMockExecutionContext } from '@galaxy-stack/orbit-testing';
 import { AuthGuard } from './auth.guard';
 
 describe('AuthGuard', () => {
@@ -142,10 +135,10 @@ describe('AuthGuard', () => {
       providers: [AuthGuard],
     }).compile();
 
-    guard = module.get(AuthGuard);
+    guard = await module.get(AuthGuard);
   });
 
-  it('should allow with valid token', async () => {
+  it('should allow with a valid token', async () => {
     const context = createMockExecutionContext({
       headers: { authorization: 'Bearer valid-token' },
     });
@@ -155,7 +148,7 @@ describe('AuthGuard', () => {
     expect(result).toBe(true);
   });
 
-  it('should deny without token', async () => {
+  it('should reject without a token', async () => {
     const context = createMockExecutionContext({
       headers: {},
     });
@@ -165,24 +158,19 @@ describe('AuthGuard', () => {
 });
 ```
 
+The mock context has `getRequest()`, `getResponse()`, `getHandler()`, `getClass()`, `getArgs()`, `switchToHttp()`; headers are accessible both as a plain object (with lower-case aliases) and via a case-insensitive `get(name)`.
+
 ## Testing Pipes
 
 ```typescript
-import { Test } from '@galaxy-stack/orbit-testing';
-import { ValidationPipe } from './validation.pipe';
+import { ZodValidationPipe } from '@galaxy-stack/orbit-validation';
+import { z } from 'zod';
 
-describe('ValidationPipe', () => {
-  let pipe: ValidationPipe;
+describe('ZodValidationPipe', () => {
+  const schema = z.object({ name: z.string().min(1), email: z.string().email() });
+  const pipe = new ZodValidationPipe(schema);
 
-  beforeEach(async () => {
-    const module = await Test.createTestingModule({
-      providers: [ValidationPipe],
-    }).compile();
-
-    pipe = module.get(ValidationPipe);
-  });
-
-  it('should pass valid data', () => {
+  it('should accept valid data', () => {
     const validData = { name: 'John', email: 'john@example.com' };
     const result = pipe.transform(validData, { type: 'body' });
     expect(result).toEqual(validData);
@@ -195,27 +183,44 @@ describe('ValidationPipe', () => {
 });
 ```
 
-## Override Providers
+## Overriding Providers
+
+Each `override*` call returns the builder, so call `overrideProvider`/`overrideGuard` individually before `compile()`:
 
 ```typescript
-const module = await Test.createTestingModule({
-  imports: [UserModule],
-})
-  .overrideProvider(UserRepository)
-  .useValue(mockUserRepository)
-  .overrideGuard(AuthGuard)
-  .useValue({ canActivate: () => true })
-  .compile();
+const builder = Test.createTestingModule({ imports: [UserModule] });
+builder.overrideProvider(UserRepository).useValue(mockUserRepository);
+builder.overrideGuard(AuthGuard).useValue({ canActivate: () => true });
+const module = await builder.compile();
 ```
 
-## Testing with Database
+## HTTP Testing without a socket
 
 ```typescript
-describe('UserService (Integration)', () => {
+import { Test } from '@galaxy-stack/orbit-testing';
+
+const module = await Test.createTestingModule({
+  controllers: [UserController],
+  providers: [UserService],
+}).compile();
+
+const http = module.createHttpServer();
+const res = await http.get('/users');
+expect(res.status).toBe(200);
+expect(await res.json()).toEqual([]);
+```
+
+`TestHttpServer` calls the handler directly (`handler.call(controller, body, params, request)`) and does not run the full guard/pipe pipeline — use real E2E for full HTTP flows.
+
+## Testing with a Database
+
+```typescript
+describe('UserService (integration)', () => {
   let userService: UserService;
+  let module: TestingModule;
 
   beforeAll(async () => {
-    const module = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       imports: [
         DatabaseModule.forRoot({
           type: 'sqlite',
@@ -225,18 +230,14 @@ describe('UserService (Integration)', () => {
       ],
     }).compile();
 
-    userService = module.get(UserService);
-
-    // Run migrations
-    await module.get(DatabaseService).runMigrations();
+    userService = await module.get(UserService);
   });
 
-  afterEach(async () => {
-    // Clean up data
-    await module.get(DatabaseService).clearTables();
+  afterAll(async () => {
+    await module.close();
   });
 
-  it('should create and retrieve user', async () => {
+  it('should create and retrieve a user', async () => {
     const created = await userService.create({
       name: 'John',
       email: 'john@example.com',
@@ -249,13 +250,15 @@ describe('UserService (Integration)', () => {
 });
 ```
 
+There is no `DatabaseService.runMigrations()` / `clearTables()` — prepare data through repositories or `DATA_SOURCE` (`query()`) directly. See [E2E Testing](/guide/e2e-testing) for `createE2EModule`/`e2eTest`/`runScenario`.
+
 ## Running Tests
 
 ```bash
 # Run all tests
 bun test
 
-# Run specific file
+# Run a specific file
 bun test src/users/user.service.spec.ts
 
 # Watch mode
@@ -264,3 +267,5 @@ bun test --watch
 # Coverage
 bun test --coverage
 ```
+
+See [@galaxy-stack/orbit-testing](/packages/testing) for snapshot, contract and load helpers.

@@ -14,7 +14,7 @@ Kiểm tra cài đặt:
 
 ```bash
 bun --version
-# Nên hiển thị 1.0.0 hoặc cao hơn
+# Nên hiển thị 1.0.0 hoặc cao hơn (Orbit được phát triển và kiểm thử trên Bun 1.4.x)
 ```
 
 ## Tạo dự án mới
@@ -26,11 +26,10 @@ Cách nhanh nhất để bắt đầu là sử dụng Orbit CLI:
 ```bash
 orbit new my-app
 cd my-app
-bun install
 bun run dev
 ```
 
-Điều này tạo ra cấu trúc dự án hoàn chỉnh với cấu hình TypeScript, các module mẫu và script phát triển.
+`orbit new <name>` tạo dự án với `package.json` (script `dev`, `start`, `build`, `test`), `tsconfig.json`, `src/main.ts`, `src/app.module.ts`, `src/app.controller.ts` (template API), `src/app.service.ts` và `src/app.resolver.ts` (template GraphQL), rồi chạy `bun install`. Template: `api` (mặc định), `graphql`, `microservice` (`orbit new my-app --template graphql`). Dùng `--skip-install` để bỏ qua cài phụ thuộc và `--directory <dir>` cho thư mục đích khác.
 
 ### Thiết lập thủ công
 
@@ -60,6 +59,19 @@ Tạo `tsconfig.json`:
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "skipLibCheck": true
+  }
+}
+```
+
+Thêm script vào `package.json` (hoặc chạy trực tiếp bằng `bun run src/main.ts`):
+
+```json
+{
+  "scripts": {
+    "dev": "bun run --watch src/main.ts",
+    "start": "bun run src/main.ts",
+    "build": "bun build src/main.ts --outdir dist --target bun",
+    "test": "bun test"
   }
 }
 ```
@@ -107,16 +119,19 @@ class AppModule {}
 async function bootstrap() {
   const app = await BunFactory.create(AppModule);
   await app.listen(3000);
-  console.log('🚀 Máy chủ đang chạy tại http://localhost:3000');
+  console.log('🚀 Máy chủ chạy tại http://localhost:3000');
 }
 
 bootstrap();
 ```
 
+`BunFactory` là alias của `OrbitFactory`; `GalaxyFactory` được giữ làm alias lỗi thời. `BunFactory.create(AppModule, options)` nhận `{ port?, hostname?, logger?, cors?, security?, render? }`.
+
 Chạy ứng dụng:
 
 ```bash
 bun run src/main.ts
+# hoặc: bun run dev (dùng script đã tạo với --watch)
 ```
 
 Kiểm tra:
@@ -129,9 +144,9 @@ curl http://localhost:3000/health
 # {"status":"ok"}
 ```
 
-## Thêm tính năng khác
+## Thêm tính năng
 
-### Thêm Module Người dùng
+### Thêm Module người dùng
 
 ```typescript
 // src/users/user.service.ts
@@ -206,7 +221,7 @@ import { UserService } from './user.service';
 export class UserModule {}
 ```
 
-Cập nhật module gốc của bạn:
+Cập nhật module gốc:
 
 ```typescript
 // src/main.ts
@@ -226,7 +241,8 @@ bun add @galaxy-stack/orbit-validation zod
 
 ```typescript
 import { z } from 'zod';
-import { UsePipes, ZodValidationPipe } from '@galaxy-stack/orbit-validation';
+import { Controller, Post, Body, UsePipes } from '@galaxy-stack/orbit-core';
+import { ZodValidationPipe } from '@galaxy-stack/orbit-validation';
 
 const CreateUserSchema = z.object({
   name: z.string().min(2).max(100),
@@ -236,7 +252,7 @@ const CreateUserSchema = z.object({
 @Controller('users')
 export class UserController {
   @Post()
-  @UsePipes(new ZodValidationPipe(CreateUserSchema))
+  @UsePipes(new ZodValidationPipe(CreateUserSchema, 'body'))
   create(@Body() body: z.infer<typeof CreateUserSchema>) {
     return this.userService.create(body);
   }
@@ -256,7 +272,7 @@ import { DatabaseModule } from '@galaxy-stack/orbit-database';
 @Module({
   imports: [
     DatabaseModule.forRoot({
-      type: 'postgresql',
+      type: 'postgres',
       url: process.env.DATABASE_URL,
     }),
   ],
@@ -267,7 +283,7 @@ class AppModule {}
 ### Thêm xác thực người dùng
 
 ```bash
-bun add @galaxy-stack/orbit-auth
+bun add @galaxy-stack/orbit-auth jose
 ```
 
 ```typescript
@@ -276,9 +292,11 @@ import { AuthModule } from '@galaxy-stack/orbit-auth';
 
 @Module({
   imports: [
-    AuthModule.register({
-      secret: process.env.JWT_SECRET,
-      expiresIn: '1d',
+    AuthModule.forRoot({
+      jwt: {
+        secret: process.env.JWT_SECRET,
+        signOptions: { expiresIn: '1d' },
+      },
     }),
   ],
 })
@@ -289,27 +307,24 @@ class AppModule {}
 
 Cấu trúc dự án Orbit điển hình:
 
-```
+```text
 my-app/
 ├── src/
 │   ├── main.ts              # Điểm vào của ứng dụng
 │   ├── app.module.ts        # Module gốc
-│   ├── app.controller.ts    # Controller gốc
+│   ├── app.controller.ts    # Controller gốc (template API)
 │   ├── app.service.ts       # Service gốc
-│   ├── users/
-│   │   ├── user.module.ts
-│   │   ├── user.controller.ts
-│   │   ├── user.service.ts
-│   │   └── dto/
-│   │       └── create-user.dto.ts
-│   └── common/
-│       ├── guards/
-│       ├── pipes/
-│       └── interceptors/
-├── test/
+│   ├── app.resolver.ts      # Resolver gốc (template GraphQL)
+│   ├── app.handler.ts       # Message handler (template microservice)
+│   └── users/
+│       ├── user.module.ts
+│       ├── user.controller.ts
+│       ├── user.service.ts
+│       └── dto/
+│           └── create-user.dto.ts
 ├── tsconfig.json
 ├── package.json
-└── bun.lockb
+└── bun.lock
 ```
 
 ## Chế độ phát triển
@@ -322,9 +337,12 @@ orbit dev
 bun --watch run src/main.ts
 ```
 
+`orbit dev` chạy `bun run --watch` trên `src/main.ts` (hoặc `--entry <file>`) qua CLI; `orbit build` đóng gói bằng `bun build --target bun` vào `dist/`.
+
 ## Các bước tiếp theo
 
 - Tìm hiểu về [Module](/vi/guide/modules) để tổ chức mã nguồn
 - Hiểu về [Tiêm phụ thuộc](/vi/guide/dependency-injection)
 - Thêm [Guard](/vi/guide/guards) để xác thực
 - Tích hợp [Cơ sở dữ liệu](/vi/guide/database)
+- Xem [tài liệu tham khảo CLI](/vi/ecosystem/cli) cho mọi lệnh

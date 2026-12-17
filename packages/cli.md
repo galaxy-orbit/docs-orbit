@@ -1,14 +1,21 @@
-# orbit
+# @galaxy-stack/orbit-cli
 
-Command-line tool for scaffolding and code generation.
+Command-line tool for scaffolding, code generation, dev/build/test wrappers and NestJS migration.
 
 ## Installation
 
 ```bash
-bun add -g orbit
-# or use with bunx
-orbit <command>
+# Project-local
+bun add -d @galaxy-stack/orbit-cli
+
+# Or global
+bun add -g @galaxy-stack/orbit-cli
+
+# Run without installing
+bunx @galaxy-stack/orbit-cli <command>
 ```
+
+The CLI is **Bun-only** (it uses `Bun.spawn`, `Bun.Transpiler` and `fs/promises.exists`; Node is not a supported runtime for the CLI). The binary `orbit` is `./dist/index.js` with a `#!/usr/bin/env bun` shebang. The CLI lives in its own repository, [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli), which publishes to npm from its changeset-driven `.github/workflows/publish.yml` (OIDC trusted publishing); the current line is **0.1.14**.
 
 ## Commands
 
@@ -16,188 +23,144 @@ orbit <command>
 
 ```bash
 orbit new my-app
-
-# Options
-orbit new my-app --skip-git     # Skip git initialization
-orbit new my-app --skip-install # Skip dependency installation
+orbit new my-app --template graphql
+orbit new my-app --template microservice
+orbit new my-app --directory ./apps/orders --skip-install
 ```
 
-Generated structure:
+Options:
 
-```
+| Option | Description |
+|---|---|
+| `-d, --directory <directory>` | Destination directory (defaults to `<name>`) |
+| `-t, --template <template>` | `api` (default) \| `graphql` \| `microservice` |
+| `--skip-install` | Do not run `bun install` after scaffolding |
+
+Generated layout (`api` template):
+
+```text
 my-app/
 ├── src/
 │   ├── main.ts
 │   ├── app.module.ts
 │   ├── app.controller.ts
 │   └── app.service.ts
-├── test/
-│   └── app.e2e-spec.ts
+├── .gitignore
 ├── package.json
 ├── tsconfig.json
 └── README.md
 ```
 
+`graphql` writes `src/app.resolver.ts` instead of the controller/service pair; `microservice` writes `src/app.handler.ts` and `src/app.service.ts`. All templates write `package.json` scripts `dev` (`bun run --watch src/main.ts`), `start`, `build` (`bun build src/main.ts --outdir dist --target bun`), `test` (`bun test`), a `tsconfig.json` with decorators enabled, `.gitignore` and `README.md`. Dependency ranges are resolved from the registry (dist-tag `latest`) at scaffold time with pinned offline fallbacks (CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`; template packages follow the current release line, e.g. `orbit-graphql ^0.1.16`, `orbit-microservices ^0.1.11`, `orbit-microservices-tcp ^0.1.10`).
+
+There is no `--skip-git` option (no git repository is initialised).
+
 ### Generate Components
 
 ```bash
-# Generate controller
-orbit generate controller users
-orbit g controller users  # shorthand
-
-# Generate service
-orbit generate service users
-orbit g s users  # shorthand
-
-# Generate module
-orbit generate module users
-orbit g mo users
-
-# Generate guard
-orbit generate guard auth
-
-# Generate pipe
-orbit generate pipe validation
-
-# Generate interceptor
-orbit generate interceptor logging
-
-# Generate middleware
-orbit generate middleware logger
-
-# Generate filter
-orbit generate filter http-exception
-
-# Generate complete resource (CRUD)
-orbit generate resource users
-orbit g res users
+orbit generate controller users          # alias: co
+orbit generate service users             # alias: s
+orbit generate module users              # alias: mo
+orbit generate guard auth                # alias: gu
+orbit generate pipe validation           # alias: pi
+orbit generate interceptor logging       # alias: in
+orbit generate middleware logger         # alias: mi
+orbit generate filter http-exception     # alias: f
+orbit generate resource users            # alias: res
+orbit generate resolver users            # alias: r
+orbit generate graphql-resource users    # alias: gql
+orbit generate handler notifications     # alias: h
+orbit generate microservice-resource orders  # alias: ms
 ```
 
-### Generate Options
+Aliases: `co`, `s`, `mo`, `gu`, `pi`, `in`, `mi`, `f`, `res`, `r`, `gql`, `h`, `ms`. The `generate` command itself has alias `g`.
 
-```bash
-# Specify directory
-orbit g controller users --path src/modules/users
+Single-file schematics write `src/<kebab-name>/<kebab-name>.<schematic>.ts` plus `<kebab-name>.<schematic>.spec.ts` unless `--no-spec`. The `resolver` schematic emits `<name>.resolver.ts` **plus** `<name>.service.ts`, `<name>.entity.ts` and `<name>.input.ts` (the resolver template imports them, so generating it alone would not compile). Resource schematics write:
 
-# Flat structure (no folder)
-orbit g service users --flat
+- `resource` — `<name>.controller.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.dto.ts`
+- `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
+- `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-# Skip spec file
-orbit g controller users --no-spec
+The `filter` template wraps `catch(exception, context)` in `if (!(exception instanceof HttpException)) return undefined;` and returns a JSON `Response` — it is selective by `instanceof` regardless of whether the installed core honours `@Catch` metadata (≤ 0.2.4 ignored it; 0.3.0 matches it), and returning `undefined` lets the pipeline fall through. Generated `.spec.ts` files are minimal constructible tests (the controller spec uses a stub service); the generated module is not imported by the specs.
 
-# Dry run (preview)
-orbit g module users --dry-run
-```
+Existing files are always skipped with `SKIP <path> (already exists)` and never overwritten. `--flat` applies to every schematic, including multi-file resources.
 
-### Development Server
+Options:
+
+| Option | Description |
+|---|---|
+| `-p, --path <path>` | Target directory (default `src`) |
+| `--flat` | Put files directly in `--path` instead of `<path>/<name>/` |
+| `--no-spec` | Skip the generated `.spec.ts` |
+| `-d, --dry-run` | Print planned files and module edits without writing |
+| `--skip-import` | Do not edit the nearest module file |
+| `-m, --module <module>` | Module file to update |
+
+The generator auto-imports the new class into the nearest `*.module.ts` (or the file passed with `-m`; resources are added to the root module's `imports`). Generated imports follow the published package split: route decorators and pipes from `@galaxy-stack/orbit-core`, parameter/method decorators and `Catch` from `@galaxy-stack/orbit-common`, GraphQL decorators from `@galaxy-stack/orbit-graphql`, microservice decorators from `@galaxy-stack/orbit-microservices`.
+
+### Dev Server
 
 ```bash
 orbit dev
-
-# With options
 orbit dev --port 3000
-orbit dev --host 0.0.0.0
+orbit dev --entry src/main.ts
+orbit dev --transpile
 ```
 
-Features:
-- Hot reload with Bun.Transpiler
-- Near-instant file transpilation
-- Automatic restart on file changes
+Runs `bun run --watch <entry>` with inherited stdio; `--port` sets `process.env.PORT`; `--transpile` transpiles the entry once with `Bun.Transpiler` and reports timing. There is no `--watch` flag — watch mode is the default. Alias: `d`.
 
 ### Build
 
 ```bash
 orbit build
-
-# Options
-orbit build --outdir dist
 orbit build --minify
+orbit build --entry src/main.ts --outdir dist
 ```
+
+Runs `bun build <entry> --outdir <outdir> --target bun`. Options: `-e, --entry`, `-o, --outdir`, `--minify`. Alias: `b`.
 
 ### Test
 
 ```bash
 orbit test
-
-# Options
 orbit test --watch
 orbit test --coverage
-orbit test src/users/
+orbit test --pattern user
 ```
 
-## GraphQL Generation
+Wraps `bun test` and exits with its status. Options: `-w, --watch`, `-c, --coverage`, `-p, --pattern <pattern>`. Alias: `t`.
+
+### Migrate
 
 ```bash
-# Generate resolver
-orbit generate resolver users
-
-# Generate complete GraphQL resource
-orbit generate graphql-resource users
+orbit migrate [path]                 # full migration (--dry-run, --verbose, --skip-backup)
+orbit migrate analyze [path]         # compatibility analysis
+orbit migrate imports [path]         # rewrite imports only (--dry-run)
 ```
 
-Generated files:
-- `users.resolver.ts`
-- `users.service.ts`
-- `dto/create-user.input.ts`
-- `dto/update-user.input.ts`
-- `entities/user.entity.ts`
+Rewrites `@nestjs/*` imports to `@galaxy-stack/orbit-*` (splitting `@nestjs/common` into core + common automatically), `NestFactory.create` to `OrbitFactory.create`, bcrypt to `Bun.password`, `AuthGuard('jwt')` to `AuthGuard` from `@galaxy-stack/orbit-auth`, platform types to `OrbitApplication`, and updates `package.json` plus `src/main.ts`. `@nestjs/typeorm`, `@nestjs/mongoose` and `@nestjs/sequelize` are **not** rewritten — those dependencies stay in `package.json` and produce manual-review warnings. `reflect-metadata` is added only when Nest dependencies were removed; a project with no NestJS dependencies is left untouched. It backs up changed files to `<file>.bak` unless `--skip-backup`, does not rewrite modules/controllers/DTOs/database code, and writes **no** migration guide file — per-file warnings are printed (with `--verbose` listing each file). Missing path or `package.json`/invalid `package.json` exits with status 1 (`analyze` does too). See [Orbit CLI](/ecosystem/cli#nestjs-migration-tool) for details.
 
-## Microservices Generation
+### Info
 
 ```bash
-# Generate message handler
-orbit generate handler notifications
-
-# Generate complete microservice resource
-orbit generate microservice-resource orders
+orbit info    # alias: i
 ```
 
-## Configuration
+Prints the CLI version (read from `package.json` at runtime), Bun version, OS/architecture, template defaults and the command list.
 
-Create `orbit.json` in project root:
+## Programmatic Exports
 
-```json
-{
-  "sourceRoot": "src",
-  "generateOptions": {
-    "spec": true,
-    "flat": false
-  },
-  "compilerOptions": {
-    "plugins": []
-  }
-}
-```
-
-## Programmatic Usage
+The CLI entry point exports:
 
 ```typescript
-import { CLI } from 'orbit';
-
-const cli = new CLI();
-
-// Generate component
-await cli.generate('controller', 'users', {
-  path: 'src/modules/users',
-  spec: true,
-});
-
-// Create project
-await cli.createProject('my-app', {
-  skipGit: false,
-  skipInstall: false,
-});
+export { CLI_VERSION, parseTemplate, showInfo, createProgram };
+export type { ProjectTemplate } from './commands/new';
 ```
 
-## Exports
+It is a Commander program (`createProgram().parse()` when run as main), not a `CLI` class. There is no `orbit.json` configuration file or `orbit generate --host`/`orbit dev --host` options.
 
-```typescript
-export {
-  CLI,
-  NewCommand,
-  GenerateCommand,
-  DevCommand,
-  BuildCommand,
-  TestCommand,
-};
-```
+## Requirements
+
+- Bun only (the CLI and every scaffolded project target Bun; generated `tsconfig.json` enables `experimentalDecorators` and `emitDecoratorMetadata`).
+
+See [Orbit CLI](/ecosystem/cli) for the full command reference.

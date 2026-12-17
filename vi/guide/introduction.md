@@ -2,22 +2,24 @@
 
 ## Orbit là gì?
 
-Orbit là một framework backend tiến bộ được tối ưu 100% cho runtime [Bun](https://bun.sh). Nó tuân theo các mô hình theo phong cách NestJS - kiến trúc mô-đun, định tuyến dựa trên decorator và tiêm phụ thuộc - đồng thời tận dụng các khả năng hiệu suất tự nhiên của Bun.
+Orbit là một framework backend tiến bộ được tối ưu cho runtime [Bun](https://bun.sh). Nó theo mô hình phong cách NestJS — kiến trúc module, định tuyến dựa trên decorator và tiêm phụ thuộc — đồng thời tận dụng các khả năng hiệu suất gốc của Bun (`Bun.serve()`, `Bun.password`, socket gốc).
+
+Dự án gồm nhiều repository: monorepo riêng tư `galaxy-orbit/packages` là workspace phát triển cho **38 package công khai `@galaxy-stack/orbit-*`** cộng 2 package workspace riêng tư (`orbit-docs`, `orbit-vscode`); mỗi package công khai được phát hành từ repository công khai riêng `galaxy-orbit/orbit-<name>` (xem [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban)), còn CLI (`@galaxy-stack/orbit-cli`) và MCP server (`@galaxy-stack/orbit-mcp`) nằm ở repository riêng `orbit-cli` / `orbit-mcp`. Xem [Kiến trúc & Trạng thái](/vi/guide/architecture) cho bản đồ package đầy đủ và giới hạn đã biết.
 
 ## Tại sao chọn Orbit?
 
-### Hiệu suất Bun tự nhiên
+### Hiệu suất Bun gốc
 
-Không giống như các framework chạy trên Node.js và sử dụng các bộ chuyển đổi, Orbit được xây dựng đặc biệt cho Bun:
+Không giống framework chạy trên Node.js qua adapter, Orbit được xây dựng cho Bun:
 
-- **Bun.serve()**: Máy chủ HTTP gốc mà không có chi phí Express hay Fastify
-- **Bun.password**: Băm mật khẩu tích hợp sử dụng Argon2
-- **Socket TCP gốc**: Tất cả các giao thức microservice đều sử dụng API socket gốc của Bun
-- **Bun.Transpiler**: Tải lại nhanh chóng với biên dịch TypeScript gần như tức thì
+- **`Bun.serve()`**: Máy chủ HTTP gốc, không tốn chi phí Express/Fastify
+- **`Bun.password`**: Băm mật khẩu tích hợp (Argon2id)
+- **Socket gốc**: Transport microservice dùng TCP/WebSocket/HTTP gốc của Bun
+- **`Bun.Transpiler` / `bun build`**: Chạy và đóng gói TypeScript nhanh
 
 ### Mô hình quen thuộc
 
-Nếu bạn đã từng sử dụng NestJS, bạn sẽ cảm thấy rất quen thuộc:
+Nếu đã dùng NestJS, bạn sẽ thấy quen ngay:
 
 ```typescript
 @Controller('users')
@@ -41,81 +43,60 @@ class UserController {
 }
 ```
 
-### Bộ tính năng đầy đủ
+### Bộ tính năng
 
-Orbit cung cấp mọi thứ bạn cần để xây dựng các ứng dụng sẵn sàng cho sản xuất:
-
-- **Core**: Module, Controller, Provider, Container DI
-- **Pipeline**: Middleware, Guard, Pipe, Interceptor, Bộ lọc ngoại lệ
-- **Cơ sở dữ liệu**: Tích hợp Drizzle ORM với mẫu Repository
-- **GraphQL**: Code-first với DataLoader và Subscription
-- **Microservices**: 6 giao thức truyền tải (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC)
-- **WebSocket**: Gateway với decorator
-- **Bảo mật**: JWT, Giới hạn tốc độ, Helmet, CSRF, Làm sạch
-- **Khả năng quan sát**: Truy vết, Metric, Logging có cấu trúc
-- **DevTools**: CLI, Tiện ích VS Code, Bảng điều khiển
+- **Core**: Module, Controller, Provider, Container DI (scope singleton/request/transient, bong bóng phạm vi), enhancer toàn cục (`APP_*` và `useGlobal*`)
+- **Pipeline**: Middleware, Guard, Pipe, Interceptor, Exception Filter (dựa trên Promise, khớp `@Catch(...types)`)
+- **HTTP**: Decorator route/tham số gồm `@HostParam`, `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static asset, CORS, secure header mặc định
+- **Xác thực**: Zod qua `ValidationPipe` / `ZodValidationPipe` và decorator transform; suy dẫn DTO qua `@galaxy-stack/orbit-mapped-types`
+- **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot (async/await, không RxJS)
+- **GraphQL**: Schema code-first, DataLoader, subscription, Federation v2
+- **Cơ sở dữ liệu**: Tích hợp Drizzle ORM với mẫu Repository, transaction và migration
+- **Microservices**: 6 transport (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC) triển khai gốc
+- **WebSocket**: Gateway với `@SubscribeMessage`, `@WebSocketServer`, hook vòng đời
+- **Bảo mật**: Xác thực JWT, rate limit (bộ nhớ/Redis), header kiểu Helmet, CSRF, làm sạch, API key
+- **Khả năng quan sát**: Tracing, metric Prometheus, log có cấu trúc, health check
+- **DevTools**: CLI, tiện ích VS Code, MCP server cho AI agent, devtools dashboard + dashboard React, docs playground/SDK generator
 
 ## Tổng quan kiến trúc
 
+```text
+HTTP Request ──▶ CORS ─▶ NestModule middleware ─▶ app.use() middleware
+                    │
+                    ▼
+              Global guards ─▶ Controller guards ─▶ Method guards
+                    │
+                    ▼
+              Global interceptors ─▶ Controller ─▶ Method ─▶ Handler
+                    │                     (pipe bọc handler:
+                    ▼                      global → controller → method → inline)
+              Exception filters (global → controller → method, khớp @Catch)
 ```
-┌─────────────────────────────────────────────────────┐
-│                    Ứng dụng                         │
-├─────────────────────────────────────────────────────┤
-│                                                      │
-│  ┌──────────┐  ┌──────────┐  ┌──────────────────┐  │
-│  │   HTTP   │  │ WebSocket│  │   Microservice   │  │
-│  │ Requests │  │ Messages │  │     Messages     │  │
-│  └────┬─────┘  └────┬─────┘  └────────┬─────────┘  │
-│       │             │                  │            │
-│       └─────────────┴──────────────────┘            │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │     Request Pipeline      │                │
-│       │  Middleware → Guards →    │                │
-│       │  Pipes → Interceptors     │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │       Controllers         │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │        Services           │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │      Repositories         │                │
-│       └─────────────┬─────────────┘                │
-│                     │                               │
-│       ┌─────────────▼─────────────┐                │
-│       │        Database           │                │
-│       └───────────────────────────┘                │
-│                                                      │
-└─────────────────────────────────────────────────────┘
-```
+
+Module được compile vào một container DI duy nhất (chưa có đóng gói module); controller được khám phá từ mọi module và đăng ký vào router. Xem [Kiến trúc & Trạng thái](/vi/guide/architecture) để biết chi tiết và giới hạn hiện tại.
 
 ## So sánh với NestJS
 
 | Tính năng | Orbit | NestJS |
-|---------|-----------|--------|
-| Runtime | Bun | Node.js |
-| Máy chủ HTTP | Bun.serve() | Express/Fastify |
-| Hệ thống Module | ✅ | ✅ |
-| Tiêm phụ thuộc | ✅ | ✅ |
+|---------|-------|--------|
+| Runtime | Bun (gốc) | Node.js |
+| Máy chủ HTTP | `Bun.serve()` | Express/Fastify |
+| Hệ thống module | ✅ (container phẳng; chưa đóng gói) | ✅ (có đóng gói) |
+| Tiêm phụ thuộc | ✅ + bong bóng phạm vi | ✅ |
 | Decorator | ✅ | ✅ |
-| Guards/Pipes/Interceptors | ✅ | ✅ |
-| Microservices | TCP gốc | Thư viện bên ngoài |
+| Guard/Pipe/Interceptor/Filter | ✅ dựa trên Promise | ✅ dựa trên RxJS |
+| Microservices | 6 transport gốc | Thư viện ngoài |
 | GraphQL | ✅ | ✅ |
 | WebSocket | ✅ | ✅ |
-| Khởi động lạnh | ~10ms | ~100ms |
-| Phụ thuộc bên ngoài | Tối thiểu | Nhiều |
+| CLI / MCP | ✅ (CLI chỉ Bun, MCP stdio, skill) | ✅ Nest CLI |
+| CQRS | ✅ (không có saga) | ✅ (@nestjs/cqrs) |
+| Versioning | Manager độc lập (chưa nối router) | ✅ |
+| Phụ thuộc ngoài | Tối thiểu | Nhiều |
 
 ## Yêu cầu
 
-- **Bun** >= 1.0.0
-- **TypeScript** >= 5.0.0
-
-Cấu hình TypeScript phải bao gồm:
+- **Bun** >= 1.0.0 (phát triển và kiểm thử trên Bun 1.4.x)
+- **TypeScript** >= 5.0.0 (để phát metadata decorator, bật `experimentalDecorators` và `emitDecoratorMetadata`; Bun transpiler chạy được khi thiếu nhưng `tsc` cần)
 
 ```json
 {
@@ -128,4 +109,7 @@ Cấu hình TypeScript phải bao gồm:
 
 ## Các bước tiếp theo
 
-Bạn đã sẵn sàng chưa? Hãy đến với hướng dẫn [Bắt đầu nhanh](/vi/guide/quick-start) để tạo ứng dụng Orbit đầu tiên của bạn.
+- [Bắt đầu nhanh](/vi/guide/quick-start) — tạo ứng dụng đầu tiên
+- [Cấu trúc dự án](/vi/guide/project-structure) — cách tổ chức dự án
+- [Kiến trúc & Trạng thái](/vi/guide/architecture) — tầng package, runtime, giới hạn đã biết
+- [Module](/vi/guide/modules), [Controller](/vi/guide/controllers), [Provider](/vi/guide/providers)

@@ -1,28 +1,33 @@
 # Tham chiếu Decorator
 
-Tham chiếu đầy đủ cho tất cả các decorator Orbit.
+Tham chiếu đầy đủ cho tất cả decorator Orbit. Mọi decorator dưới đây được export từ cả `@galaxy-stack/orbit-core` và `@galaxy-stack/orbit-common` trừ khi có ghi chú; import từ gói nào cũng tương đương.
 
-## Decorator Module
+## Decorator Module & Class
 
 ### @Module
 
 Định nghĩa một module với các phụ thuộc của nó.
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+
 @Module({
-  imports: [OtherModule],      // Module để import
+  imports: [OtherModule],      // Module cần import (class, DynamicModule, forwardRef, factory lười)
   controllers: [MyController], // Controller HTTP
-  providers: [MyService],      // Provider có thể tiêm
-  exports: [MyService],        // Provider để chia sẻ
+  providers: [MyService],      // Provider có thể tiêm (class, useClass, useValue, useFactory, useExisting)
+  exports: [MyService],        // Provider chia sẻ (metadata; xem giới hạn đóng gói ở trang Module)
+  global: true,                // Tùy chọn: tương đương @Global()
 })
 class MyModule {}
 ```
 
 ### @Global
 
-Làm cho module trở thành toàn cục (provider có sẵn ở mọi nơi).
+Đánh dấu module là toàn cục (provider của nó được đăng ký cho toàn ứng dụng). `@Module({ global: true })` tương đương.
 
 ```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
 @Global()
 @Module({
   providers: [ConfigService],
@@ -31,8 +36,6 @@ Làm cho module trở thành toàn cục (provider có sẵn ở mọi nơi).
 class ConfigModule {}
 ```
 
-## Decorator Controller
-
 ### @Controller
 
 Khai báo một class là controller HTTP.
@@ -40,7 +43,7 @@ Khai báo một class là controller HTTP.
 ```typescript
 @Controller()              // Không có tiền tố
 @Controller('users')       // Với tiền tố
-@Controller({ path: 'users', host: 'admin.example.com' })
+@Controller({ path: 'users', host: 'admin.example.com' }) // host chỉ là metadata
 ```
 
 ## Decorator Route
@@ -51,6 +54,7 @@ Khai báo một class là controller HTTP.
 @Get()                    // GET /
 @Get('path')              // GET /path
 @Get(':id')               // GET /:id
+@Get('files/*')           // chỉ wildcard ở cuối
 
 @Post()
 @Put()
@@ -58,12 +62,12 @@ Khai báo một class là controller HTTP.
 @Delete()
 @Options()
 @Head()
-@All()                    // Tất cả phương thức
+@All()                    // Mọi phương thức
 ```
 
 ### @HttpCode
 
-Đặt mã trạng thái phản hồi.
+Đặt mã trạng thái thành công (không bao giờ ghi đè status lỗi `>= 400`).
 
 ```typescript
 @Post()
@@ -73,27 +77,32 @@ create() {}
 
 ### @Header
 
-Đặt header phản hồi.
+Đặt header phản hồi; dùng nhiều lần sẽ cộng dồn.
 
 ```typescript
 @Get()
 @Header('Cache-Control', 'max-age=3600')
+@Header('X-Custom', 'value')
 getData() {}
 ```
 
 ### @Redirect
 
-Chuyển hướng đến URL khác.
+Chuyển hướng phản hồi. Được request handler thực thi: URL tĩnh trả `Location` với status đã cho (bỏ qua body handler, giữ `@Header()`); `@Redirect()` với URL rỗng dùng giá trị handler trả về (chuỗi URL hoặc `{ url | location, statusCode }`).
 
 ```typescript
 @Get('old')
 @Redirect('/new', 301)
-redirect() {}
+redirect() { return {}; }
+
+@Get('dynamic')
+@Redirect()
+dynamicRedirect() { return { url: '/target', statusCode: 302 }; }
 ```
 
 ### @Render
 
-Hiển thị template view.
+Render template qua hook `render` truyền vào `OrbitFactory.create(AppModule, { render })`. Không có hook, route trả `501` JSON với thông báo rõ ràng.
 
 ```typescript
 @Get()
@@ -110,14 +119,20 @@ index() {
 ```typescript
 @Get(':id')
 handler(
-  @Param() params: object,           // Tất cả tham số
-  @Param('id') id: string,           // Một tham số
-  @Query() query: object,            // Tất cả tham số truy vấn
-  @Query('page') page: string,       // Một tham số truy vấn
-  @Body() body: object,              // Nội dung yêu cầu
-  @Body('name') name: string,        // Thuộc tính nội dung
-  @Headers() headers: object,        // Tất cả header
-  @Headers('auth') auth: string,     // Một header
+  @Param() params: Record<string, string>,   // Toàn bộ tham số đường dẫn
+  @Param('id') id: string,                   // Một tham số đường dẫn
+  @Query() query: Record<string, string>,    // Toàn bộ tham số truy vấn
+  @Query('page') page: string,               // Một tham số truy vấn
+  @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number, // Pipe inline
+  @Body() body: object,                      // Nội dung yêu cầu
+  @Body('name') name: string,                // Thuộc tính body
+  @Headers() headers: Record<string, string>,// Toàn bộ header
+  @Headers('auth') auth: string,             // Một header (không phân biệt hoa thường)
+  @Ip() ip: string,                          // Đầu tiên của x-forwarded-for hoặc 'unknown'
+  @HostParam('host') host: string,           // Host / hostname / nhãn sub-domain
+  @Session() session: Record<string, any>,   // Object session theo yêu cầu
+  @UploadedFile('file') file: File,          // File multipart (parse FormData lười)
+  @UploadedFiles('docs') docs: File[],       // Nhiều file multipart
 ) {}
 ```
 
@@ -126,17 +141,19 @@ handler(
 ```typescript
 @Get()
 handler(
-  @Req() request: Request,
-  @Res() response: Response,
+  @Req() request: Request,        // Web Request gốc (@Request là alias)
+  @Res() response: OrbitResponse, // Controller phản hồi: status/header/json/send/redirect
 ) {}
 ```
+
+Trả `Response` trực tiếp sẽ thắng; trả giá trị sẽ serialize bình thường; trả `undefined` với `@Res()` sẽ gửi `OrbitResponse` đã buffer (hoặc `204` nếu chưa gửi gì).
 
 ### Decorator Tùy chỉnh
 
 ```typescript
-const CurrentUser = createParamDecorator((data, ctx) => {
-  const request = ctx.switchToHttp().getRequest();
-  return request.user;
+const CurrentUser = createParamDecorator((data: string | undefined, ctx: ExecutionContext) => {
+  const request = ctx.switchToHttp().getRequest<{ user?: Record<string, any> }>();
+  return data ? request.user?.[data] : request.user;
 });
 
 @Get()
@@ -147,7 +164,7 @@ handler(@CurrentUser() user: User) {}
 
 ### @Injectable
 
-Đánh dấu một class là có thể tiêm.
+Đánh dấu class có thể tiêm và đặt vòng đời.
 
 ```typescript
 @Injectable()
@@ -162,7 +179,7 @@ class TransientService {}
 
 ### @Inject
 
-Tiêm bằng token.
+Tiêm theo token (class, chuỗi hoặc symbol).
 
 ```typescript
 constructor(
@@ -173,7 +190,7 @@ constructor(
 
 ### @Optional
 
-Đánh dấu phụ thuộc là tùy chọn.
+Đánh dấu phụ thuộc tùy chọn (inject `undefined` khi thiếu).
 
 ```typescript
 constructor(
@@ -185,7 +202,7 @@ constructor(
 
 ### @UseGuards
 
-Áp dụng guard.
+Áp dụng guard class hoặc instance; guard chạy toàn cục → controller → phương thức. Kết quả `false` trả `403`.
 
 ```typescript
 @UseGuards(AuthGuard)
@@ -194,16 +211,16 @@ constructor(
 
 ### @UsePipes
 
-Áp dụng pipe.
+Áp dụng pipe; chúng chạy cho mọi tham số trong phạm vi (dùng `scope` của validation khi trộn loại tham số).
 
 ```typescript
 @UsePipes(ValidationPipe)
-@UsePipes(new ValidationPipe({ transform: true }))
+@UsePipes(new ValidationPipe({ transform: true, scope: 'body' }))
 ```
 
 ### @UseInterceptors
 
-Áp dụng interceptor.
+Áp dụng interceptor dùng Promise; interceptor đăng ký đầu tiên là lớp ngoài cùng.
 
 ```typescript
 @UseInterceptors(LoggingInterceptor)
@@ -212,42 +229,60 @@ constructor(
 
 ### @UseFilters
 
-Áp dụng bộ lọc ngoại lệ.
+Áp dụng bộ lọc ngoại lệ. `@Catch(...types)` giới hạn loại lỗi mà bộ lọc xử lý.
 
 ```typescript
 @UseFilters(HttpExceptionFilter)
 ```
 
-## Decorator Metadata
+### @Catch
 
-### @SetMetadata
-
-Đặt metadata tùy chỉnh.
+Khai báo loại ngoại lệ mà bộ lọc xử lý. `@Catch(HttpException)` khớp `instanceof HttpException`; `@Catch()` hoặc không có `@Catch` bắt mọi lỗi.
 
 ```typescript
-@SetMetadata('roles', ['admin'])
-@Get()
-adminOnly() {}
-
-// Hoặc tạo decorator tùy chỉnh
-const Roles = (...roles: string[]) => SetMetadata('roles', roles);
-
-@Roles('admin', 'moderator')
-@Get()
-handler() {}
+@Catch(HttpException, BadRequestException)
+export class HttpExceptionFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost) { /* ... */ }
+}
 ```
 
-## Decorator Vòng đời
+## Decorator Metadata
+
+### @SetMetadata / Reflector
+
+Gắn metadata tùy chỉnh lên class hoặc phương thức và đọc bằng `Reflector` (có thể inject).
 
 ```typescript
-class MyService implements OnModuleInit, OnModuleDestroy {
-  onModuleInit() {
-    console.log('Module đã khởi tạo');
-  }
+import { SetMetadata, Injectable, type CanActivate, type ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Reflector } from '@galaxy-stack/orbit-core';
 
-  onModuleDestroy() {
-    console.log('Module đã hủy');
+export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
+
+@Get()
+@Roles('admin')
+adminOnly() {}
+
+@Injectable()
+class RolesGuard implements CanActivate {
+  constructor(private reflector: Reflector) {}
+  canActivate(context: ExecutionContext) {
+    const roles = this.reflector.getAllAndOverride<string[]>('roles', [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    return !roles || roles.length > 0;
   }
+}
+```
+
+## Vòng đời
+
+```typescript
+class MyService implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy {
+  onModuleInit() {}
+  onApplicationBootstrap() {}
+  onApplicationShutdown(signal?: string) {}
+  onModuleDestroy() {}
 }
 ```
 
@@ -255,7 +290,7 @@ class MyService implements OnModuleInit, OnModuleDestroy {
 
 ### @Version
 
-Đặt phiên bản API.
+Ghi `VERSION_METADATA` lên controller hoặc handler cho `VersioningManager` (độc lập — router chưa tự thực thi phiên bản; xem [Phiên bản API](/vi/guide/versioning)).
 
 ```typescript
 @Controller('users')

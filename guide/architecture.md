@@ -1,0 +1,154 @@
+# Architecture & Status
+
+This page describes how Orbit is put together today: repository layout, package layers, runtime support, and the known limitations that are intentional or still on the roadmap.
+
+## Repositories
+
+Orbit is a monorepo-of-repos: `galaxy-orbit/packages` is the private development workspace, and every public package is published from its own public repository (`galaxy-orbit/orbit-<name>`). See [Release & publishing](#release-publishing) for how a release is cut.
+
+| Repository | Contents |
+|---|---|
+| `galaxy-orbit/packages` (private) | Development monorepo: 38 public `@galaxy-stack/orbit-*` packages + 2 private workspace packages (`@galaxy-stack/orbit-docs`, `orbit-vscode`), plus the React dashboard app (`apps/dashboard`) and the benchmark suite (`benchmarks/`). Runs CI only (`ci.yml`) — no publish workflow |
+| `galaxy-orbit/orbit-<name>` (public, one per package) | Standalone publish source for each public package (e.g. `orbit-core`, `orbit-cache`, `orbit-graphql`); `.github/workflows/publish.yml` publishes to npm via OIDC trusted publishing |
+| `orbit-cli/` | `@galaxy-stack/orbit-cli` — Bun-only CLI (`orbit`): `new`, `generate`, `dev`, `build`, `test`, `migrate`, `info`; released from `galaxy-orbit/orbit-cli` |
+| `orbit-mcp/` | `@galaxy-stack/orbit-mcp` — stdio MCP server (protocol `2025-03-26`), zero runtime deps, Bun or Node ≥ 18; ships `skills/orbit-framework/SKILL.md`; released from `galaxy-orbit/orbit-mcp` |
+| `docs-orbit/` | This VitePress documentation site (English + Vietnamese); auto-deploys to Vercel on every push to `main` |
+
+## Runtime support
+
+| Runtime | Supported |
+|---|---|
+| Bun | Primary runtime — developed and tested on Bun 1.4.x; all packages target Bun |
+| Node.js | Only the MCP server and pure-utility packages are tested under Node ≥ 18; the framework, CLI and scaffolded projects target Bun |
+
+TypeScript decorator metadata requires `experimentalDecorators` and `emitDecoratorMetadata` when type-checking or compiling with `tsc`; Bun runs the same code without a separate build step.
+
+## Package layers
+
+### Core
+
+| Package | Version | Role |
+|---|---|---|
+| `@galaxy-stack/orbit-core` | 0.3.0 | Application factory (`OrbitFactory`/`BunFactory`), DI container, module compiler, router, execution pipeline, HTTP decorators, resilience/cluster helpers |
+| `@galaxy-stack/orbit-common` | 0.2.0 | Shared decorators, exceptions, pipes, execution contracts, security-header helpers (re-exported by core) |
+| `@galaxy-stack/orbit-config` | 0.1.11 | `ConfigModule`/`ConfigService`, .env loading, profiles, namespaces, Zod validation |
+| `@galaxy-stack/orbit-validation` | 0.1.12 | Zod validation pipes and transform decorators |
+| `@galaxy-stack/orbit-platform-bun` | 0.1.12 | `BunAdapter` — the low-level `Bun.serve` adapter |
+| `@galaxy-stack/orbit-mapped-types` | 0.1.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` with metadata/initializer inheritance |
+| `@galaxy-stack/orbit-cqrs` | 0.1.0 | Command/Query/Event buses, `EventPublisher`, `AggregateRoot` (async/await, no RxJS) |
+
+### Data & messaging
+
+| Package | Version | Role |
+|---|---|---|
+| `@galaxy-stack/orbit-database` | 0.1.11 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, Drizzle entities, transactions |
+| `@galaxy-stack/orbit-cache` | 0.1.11 | Memory/Redis cache, `CacheInterceptor`, `@Cacheable`-style decorators |
+| `@galaxy-stack/orbit-event-bus` | 0.7.2 | In-process event bus (`EventBusModule`, `@OnEvent`) |
+| `@galaxy-stack/orbit-queue` | 0.9.2 | Job queues (memory/Redis drivers) |
+| `@galaxy-stack/orbit-sse` | 0.6.2 | Server-Sent Events helper |
+| `@galaxy-stack/orbit-http-client` | 0.5.2 | Typed HTTP client |
+| `@galaxy-stack/orbit-i18n` | 0.6.2 | Internationalization |
+| `@galaxy-stack/orbit-file-storage` | 0.6.2 | Local/S3-style file storage drivers |
+
+### Microservices
+
+| Package | Version | Transport |
+|---|---|---|
+| `@galaxy-stack/orbit-microservices` | 0.1.11 | Base classes (`MicroserviceFactory`, `Server`, `ClientProxy`, decorators, client registry) |
+| `@galaxy-stack/orbit-microservices-tcp` | 0.1.10 | Newline-delimited JSON over Bun TCP |
+| `@galaxy-stack/orbit-microservices-redis` | 0.1.10 | RESP + Pub/Sub |
+| `@galaxy-stack/orbit-microservices-nats` | 0.1.10 | NATS text protocol, queue groups, wildcards |
+| `@galaxy-stack/orbit-microservices-rmq` | 0.1.10 | AMQP 0-9-1 |
+| `@galaxy-stack/orbit-microservices-kafka` | 0.1.10 | Kafka binary protocol, consumer groups |
+| `@galaxy-stack/orbit-microservices-grpc` | 0.1.10 | HTTP/2 + gRPC framing |
+
+### GraphQL & WebSocket
+
+| Package | Version | Role |
+|---|---|---|
+| `@galaxy-stack/orbit-graphql` | 0.1.16 | Code-first schema builder, `GraphQLHandler`, DataLoader, subscriptions, security limits |
+| `@galaxy-stack/orbit-graphql-federation` | 0.1.13 | Federation v2 subgraph helpers |
+| `@galaxy-stack/orbit-websockets` | 0.1.11 | Gateways, `@SubscribeMessage`, `BunWebSocketAdapter`, `WebSocketsModule` |
+
+### Security
+
+| Package | Version | Role |
+|---|---|---|
+| `@galaxy-stack/orbit-auth` | 0.1.11 | JWT via `jose`, `JwtAuthGuard`, `CurrentUser`, password hashing with `Bun.password` |
+| `@galaxy-stack/orbit-security` | 0.1.11 | CSRF, sanitization pipes, API keys, crypto helpers, rate-limit primitives |
+| `@galaxy-stack/orbit-throttler` | 0.1.11 | `ThrottlerModule`, `ThrottlerGuard`, `@Throttle`, `@SkipThrottle`, Redis storage |
+
+### Observability
+
+| Package | Version | Role |
+|---|---|---|
+| `@galaxy-stack/orbit-logger` | 0.6.2 | `LoggerModule`/`LoggerService`, transports, formatters, log buffer, request logger middleware |
+| `@galaxy-stack/orbit-observability` | 0.1.11 | `Tracer`, `MetricsRegistry`, correlation-aware `Logger` |
+| `@galaxy-stack/orbit-telemetry` | 0.1.12 | Telemetry collection/reporting |
+| `@galaxy-stack/orbit-terminus` | 0.1.11 | Health checks (memory, HTTP, database indicators) |
+
+### Tooling & DX
+
+| Package | Version | Role |
+|---|---|---|
+| `@galaxy-stack/orbit-schedule` | 0.1.11 | `@Cron`, `@Interval`, `@Timeout`, `SchedulerService` |
+| `@galaxy-stack/orbit-swagger` | 0.1.12 | OpenAPI document builder, Swagger UI, decorators |
+| `@galaxy-stack/orbit-docs` (private) | 0.1.0 | API playground and TypeScript SDK generator |
+| `@galaxy-stack/orbit-devtools` | 0.9.2 | `DevtoolsDashboard` + error formatting/typed errors |
+| `@galaxy-stack/orbit-runtime` | 0.1.11 | Bun runtime optimizations |
+| `@galaxy-stack/orbit-compression` | 0.1.0 | HTTP response compression middleware (br/gzip/deflate via `node:zlib`, `Accept-Encoding` negotiation) |
+| `@galaxy-stack/orbit-testing` | 0.1.10 | `Test`, E2E helpers, snapshots, contracts, load testing |
+| `orbit-vscode` (private) | 0.1.0 | VS Code snippets, autocomplete, diagnostics |
+
+### Separate repositories
+
+| Package | Version | Notes |
+|---|---|---|
+| `@galaxy-stack/orbit-cli` | 0.1.14 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
+| `@galaxy-stack/orbit-mcp` | 0.4.2 | stdio MCP server + skill; see [MCP](/packages/mcp) |
+
+## Release & publishing
+
+A release starts in the monorepo and ends in each package's standalone repository — the monorepo is the development workspace and runs CI only.
+
+1. **Describe the change** with a changeset in `packages/`: `bun run changeset` writes `.changeset/*.md`; commit it.
+2. **Version the monorepo** with `bunx changeset version` (bumps versions, rewrites internal dependency ranges and each package's `CHANGELOG.md`), then commit.
+3. **Sync each changed package to its standalone repository**: `bash scripts/sync-repo.sh <package-dir> push` (e.g. `sync-repo.sh common push`, then `sync-repo.sh core push`, then the dependents). The script clones or copies `galaxy-orbit/orbit-<name>`, overlays the monorepo package (keeping the standalone repo's `.github/`, `.changeset/` and `CHANGELOG.md`), ships `scripts/build-types.sh` and a paths-free `tsconfig.base.json`, rewrites `package.json` repository metadata to the standalone repo (required for npm provenance), commits `sync: <pkg>@<version> from orbit monorepo` and pushes `main`.
+4. **The standalone repository publishes itself**: its `.github/workflows/publish.yml` runs on push to `main` (or `workflow_dispatch`), builds JS + declarations, runs `bunx changeset version` (normally a no-op, because versions were already bumped in the monorepo), checks that the package exists on npm, and publishes with `bunx changeset publish` using npm **OIDC trusted publishing** (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — no `NPM_TOKEN` is required. Publish dependencies first (`common`, then `core`, then dependents). `sync-repo.sh` regenerates each standalone repo's `publish.yml`/`ci.yml` so the workflow stays current.
+
+Notes:
+
+- **The monorepo has no publish workflow.** `galaxy-orbit/packages` is private, so OIDC trusted publishing cannot authenticate from it; its only workflow is `ci.yml` (typecheck, build, unit tests + coverage, e2e). `publish.yml` lives in each standalone repository.
+- **Brand-new package names** (for example `orbit-compression`, `orbit-cqrs`, `orbit-mapped-types`) have no trusted-publisher registration yet: the standalone `publish.yml` detects that `npm view <pkg> version` fails and skips the publish step with a warning. Bootstrap the first release once by hand (create the standalone repo and publish with npm credentials, or `npm stage publish` + maintainer approval), then register the repo/workflow as a trusted publisher on npmjs.com. Later releases use the OIDC flow above.
+- **`orbit-cli` and `orbit-mcp`** are separate repositories with their own changeset-driven `publish.yml` (also OIDC trusted publishing); they run `bunx changeset version`, commit the bump back to `main`, and publish — `orbit-mcp` also rebuilds its `.mcpb` bundle before publishing.
+- **This documentation site** (`galaxy-orbit/docs-orbit`) auto-deploys to Vercel on every push to `main`; see [Deploying the Docs to Vercel](/deploy-to-vercel).
+
+## Request lifecycle (current implementation)
+
+1. **Middleware** — CORS (from `OrbitFactory.create` options), then `NestModule.configure()` middleware, then `app.use()` middleware. Module middleware paths are normalized to start with `/`; controller-class `forRoutes()` expands to the controller's routes.
+2. **Request scope** — every request runs inside `container.runWithRequestScope(...)` (`AsyncLocalStorage`); `REQUEST` is bound to the current Web `Request`.
+3. **Guards** — global (`APP_GUARD` providers from every module first, then `useGlobalGuards`) → controller → method. First guard returning/failing `false`/throwing rejects.
+4. **Interceptors** — global → controller → method; outermost runs first, handler is innermost. Promise-based: `intercept(context, next)`.
+5. **Pipes** — global → controller → method → parameter-inline; each runs `transform(value, metadata)`. Validation pipes check `options.schema` or `metadata.metatype.schema` (the router now populates `metatype` from `design:paramtypes`, so DTO classes with `static schema` validate).
+6. **Handler** — route/param decorators resolved; `@HttpCode`, `@Header`, `@Redirect`, `@Render` applied; `@Res()` buffers into `OrbitResponse` (returning a `Response` wins; returning `undefined` sends the buffered response or 204). An `OrbitResponse` is created for **every** request and exposed to guards/interceptors/filters via `context.getResponse()`; headers set there (e.g. rate-limit headers) are merged into the final response, including error responses.
+7. **Exception filters** — when a guard/pipe/interceptor/handler throws: global → controller → method; `@Catch(...types)` matched with `instanceof` (empty `@Catch()` = catch-all); first matching filter that returns a value/`Response` wins; otherwise the default error response is sent.
+
+## Known limitations
+
+Most of these are tracked in the packages repo ROADMAP (`packages/ROADMAP.md`, "Known limitations"); the rest are documented design choices, not bugs in the docs:
+
+- **No deep module encapsulation** — every module's providers are registered in one flat container, so any provider is resolvable from anywhere; `imports`/`exports` are metadata (used for global modules and devtools graphs). Re-exporting a whole module in `exports` is not supported.
+- **API versioning is standalone** — `VersioningManager`, `versioningManager`, `@Version()`, `VERSION_NEUTRAL` and `VERSION_METADATA` exist, but there is no `app.enableVersioning()` and the router does not strip/match versions automatically. Wire it in middleware/guards if you need it.
+- **No CQRS sagas** — `@galaxy-stack/orbit-cqrs` has buses, event publisher and aggregate roots, but no `@Saga()`; compose event handlers or use the queue package.
+- **HTTP compression is opt-in and whole-body** — core does not enable it by default; add `createCompressionMiddleware()` from `@galaxy-stack/orbit-compression` with `app.use()` (br/gzip/deflate, threshold, Vary). The middleware buffers the response before compressing, so there is no streaming compression for very large responses (use `CompressionStream` in a custom middleware); see [Compression](/packages/compression).
+- **`forwardRef()` only for module imports** — constructor-level circular provider dependencies throw `Circular dependency detected: A -> B -> A`.
+- **Inline parameter pipes require a field name first** — parameter decorators take `(data?, ...pipes)`, so write `@Body('field', pipe)` or `@UsePipes(...)` instead of `@Body(pipe)`.
+- **Not everything in the README roadmap is wire-complete** — e.g. GraphQL `@UseGuards` does not run inside `GraphQLHandler`; authenticate in the GraphQL context / `onConnect` or filters.
+- **Throttler limits are single-tier** — named/multiple throttlers (`throttlers: [...]`), a `@Throttle` `keyGenerator` option and function-valued `limit`/`ttl` are not implemented; use one module-wide `{ limit, ttl }` with per-route `@Throttle` overrides plus `getTracker`/`skipIf`, or subclass `ThrottlerGuard`.
+- **Cache static keys are URL-scoped** — `@CacheKey('product')` on `GET /products/:id` stores under `product:GET:/products/1` (method + path + query); function keys are used verbatim. Contexts without a Web `Request` in `getArgs()` keep the legacy argument-hash suffix. When migrating from an earlier cache build, keys written under the old arg-hash suffix (`base:<hash>`) are not read by the URL-scoped lookup — flush or invalidate once after upgrading. See [Caching](/guide/caching) for details.
+- **Live database/Redis tests are not in the default suite** — unit tests cover SQLite in memory, fake RESP sockets and the Redis-throttler/cache command protocol; live Redis cache/throttler storage and Postgres/MySQL/MongoDB drivers are not yet exercised by the default test run.
+
+## What to read next
+
+- [Quick Start](/guide/quick-start) · [Project Structure](/guide/project-structure) · [Migration from NestJS](/guide/migration)
+- [Benchmarks](/guide/benchmark) · [Dashboard](/guide/dashboard) · [MCP & AI agents](/guide/ai-agents-mcp)

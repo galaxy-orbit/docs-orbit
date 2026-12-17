@@ -1,14 +1,14 @@
 # Parameter Decorators
 
-Extract data from requests using parameter decorators.
+Extract data from requests using parameter decorators. All are exported from `@galaxy-stack/orbit-common` and re-exported from `@galaxy-stack/orbit-core`.
 
 ## Request Data
 
 ```typescript
-import { 
-  Body, Query, Param, Headers, Req, Res, 
-  Ip, Session, HostParam 
-} from '@galaxy-stack/orbit-common';
+import {
+  Body, Query, Param, Headers, Req, Res,
+  Ip, Session, HostParam, UploadedFile, UploadedFiles,
+} from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 export class UsersController {
@@ -44,39 +44,42 @@ export class UsersController {
 }
 ```
 
+`@Req()` and `@Request()` receive the raw Web `Request`. `@Ip()` returns the first `x-forwarded-for` address, or `'unknown'`. `@Query()` / `@Headers()` without a name return the whole object (`@Headers('name')` does a case-insensitive lookup); `@Query('key')` is `undefined` when absent — JavaScript default parameter values do not apply because the router always passes `undefined`. Use `new DefaultValuePipe(...)` or `??`.
+
+## Inline Pipes
+
+Parameter decorators accept pipe classes or instances after the field name; they run left-to-right before the handler, after controller/method pipes:
+
+```typescript
+import { Get, Query, Param, ParseIntPipe, DefaultValuePipe } from '@galaxy-stack/orbit-core';
+
+@Get(':id')
+findOne(@Param('id', ParseIntPipe) id: number) {}
+
+@Get()
+paginate(
+  @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number,
+  @Query('limit', new DefaultValuePipe('10'), ParseIntPipe) limit: number,
+) {}
+```
+
+A failing pipe throws `BadRequestException` (400).
+
 ## @Body
 
-Extract request body.
+Extract the request body. JSON bodies are parsed when `Content-Type` contains `application/json`; `application/x-www-form-urlencoded` is parsed into an object; other content types are returned as text. `@Body('name')` extracts one property.
 
 ```typescript
 @Post()
 create(@Body() data: CreateUserDto) {}
 
-@Post()
-createWithValidation(@Body(ValidationPipe) data: CreateUserDto) {}
-
 @Patch()
 update(@Body('name') name: string) {}
 ```
 
-## @Query
-
-Extract query parameters.
-
-```typescript
-@Get()
-search(@Query('q') query: string) {}
-
-@Get()
-paginate(
-  @Query('page', ParseIntPipe) page: number,
-  @Query('limit', new DefaultValuePipe(10), ParseIntPipe) limit: number,
-) {}
-```
-
 ## @Param
 
-Extract route parameters.
+Extract route parameters. `@Param()` returns every path parameter as a string map.
 
 ```typescript
 @Get(':id')
@@ -91,7 +94,7 @@ getPost(
 
 ## @Headers
 
-Extract request headers.
+Extract request headers (case-insensitive names).
 
 ```typescript
 @Get()
@@ -101,14 +104,94 @@ withAuth(@Headers('authorization') token: string) {}
 allHeaders(@Headers() headers: Record<string, string>) {}
 ```
 
-## Custom Decorators
+## @HostParam
+
+Resolve the request host or a host label (NestJS-style sub-domain routing). Uses the Web `Request` URL hostname (or the `Host` header):
 
 ```typescript
-import { createParamDecorator, ExecutionContext } from '@galaxy-stack/orbit-common';
+@Controller('admin')
+export class AdminController {
+  @Get()
+  index(@HostParam('host') host: string, @HostParam('hostname') hostname: string, @HostParam() all: string) {
+    return { host, hostname, all };
+  }
+}
+```
+
+- `@HostParam()` or `@HostParam('host')` → full hostname (for example `admin.example.com`)
+- `@HostParam('hostname')` → raw `Host` header value
+- `@HostParam('sub')` (any other name) → first label for multi-label hosts (`admin` from `admin.example.com`), otherwise `undefined`
+
+Note: `@Controller({ host })` only stores metadata; it does not restrict routing by itself (see [Controllers](/guide/controllers)).
+
+## @UploadedFile / @UploadedFiles
+
+Multipart/form-data parsing is lazy — it only happens when a handler declares `@UploadedFile()` / `@UploadedFiles()` (or `@Body()` on a multipart request). Files are standard Web `File` objects.
+
+```typescript
+import { Post, UploadedFile, UploadedFiles, FileInterceptor, UseInterceptors } from '@galaxy-stack/orbit-core';
+
+@Post('upload')
+@UseInterceptors(FileInterceptor('avatar'))
+upload(@UploadedFile('avatar') avatar: File) {
+  return { name: avatar.name, size: avatar.size };
+}
+
+@Post('uploads')
+uploadMany(@UploadedFiles('docs') docs: File[], @UploadedFiles() all: File[]) {
+  return { docs: docs.map((f) => f.name), total: all.length };
+}
+```
+
+`@UploadedFile(field?)` defaults to the `file` field; `@UploadedFiles(field?)` returns every uploaded file, or only those for the named field. Without a multipart body both resolve to `undefined` / `[]` without throwing. `FileInterceptor(field)` exists for NestJS parity and records the expected field name on the request.
+
+## @Session
+
+`@Session()` returns a per-request mutable object. If session middleware attached `request.session`, that object is used; otherwise Orbit keeps a per-`Request` session object in a `WeakMap`, so multiple `@Session()` parameters in one request share state and different requests get fresh state.
+
+```typescript
+@Get('cart')
+cart(@Session() session: Record<string, any>) {
+  session.items = session.items ?? [];
+  return { items: session.items };
+}
+```
+
+## @Res() / @Response()
+
+`@Res()` injects an `OrbitResponse` controller (a lightweight Response-like helper), not a Node `ServerResponse`:
+
+- `status(code)`, `header(name, value)` / `setHeader(name, value)`, `getHeader(name)`, `removeHeader(name)`
+- `json(body)`, `send(body?)`, `end(body?)`, `redirect(url, status = 302)`
+
+Returning a `Response` from the handler wins. If the handler returns a value, it is serialized as usual. If the handler returns `undefined`, the buffered `OrbitResponse` is sent; if nothing was sent, the response is `204`.
+
+```typescript
+import { Get, Res } from '@galaxy-stack/orbit-core';
+
+@Get('custom')
+custom(@Res() res: OrbitResponse) {
+  res.status(201).header('x-custom', 'yes').json({ created: true });
+}
+
+@Get('empty')
+empty(@Res() res: OrbitResponse) {
+  // returns undefined without sending → 204
+}
+```
+
+Import the type: `import type { OrbitResponse } from '@galaxy-stack/orbit-core';`.
+
+## Custom Decorators
+
+`createParamDecorator(factory)` creates a parameter decorator. The factory receives the data passed to the decorator (`@User()` → `undefined`, `@User('id')` → `'id'`) and an `ExecutionContext`, and may be async. Inline pipes are supported: `@User('id', ParseIntPipe)`.
+
+```typescript
+import { createParamDecorator, type ExecutionContext } from '@galaxy-stack/orbit-core';
 
 export const User = createParamDecorator(
-  (data: string, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
+  (data: string | undefined, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest<{ user?: Record<string, any> }>();
     const user = request.user;
     return data ? user?.[data] : user;
   },
@@ -117,6 +200,25 @@ export const User = createParamDecorator(
 @Get('profile')
 getProfile(@User() user: UserEntity) {}
 
-@Get('profile')
-getUserId(@User('id') userId: number) {}
+@Get('profile/id')
+getUserId(@User('id', ParseIntPipe) userId: number) {}
 ```
+
+`@CurrentUser()` from `@galaxy-stack/orbit-auth` is built with `createParamDecorator` and works the same way.
+
+## Parameter Type Summary
+
+| Decorator | Resolves to |
+|---|---|
+| `@Param(name?)` | path parameter(s) as strings |
+| `@Query(name?)` | query parameter(s) as strings |
+| `@Body(name?)` | parsed JSON / form object / text |
+| `@Headers(name?)` | header value or all headers (lower-cased keys) |
+| `@Req()` / `@Request()` | Web `Request` |
+| `@Res()` / `@Response()` | `OrbitResponse` controller |
+| `@Ip()` | client IP (first `x-forwarded-for`) or `'unknown'` |
+| `@Session()` | per-request mutable session object |
+| `@HostParam(name?)` | host / hostname / sub-domain label |
+| `@UploadedFile(field?)` | `File` or `undefined` |
+| `@UploadedFiles(field?)` | `File[]` |
+| `createParamDecorator(fn)` | custom factory result |

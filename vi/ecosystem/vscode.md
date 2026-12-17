@@ -1,93 +1,77 @@
 # Tiện ích VS Code
 
-Hỗ trợ IDE với đoạn mã, tự động hoàn thành và xác thực cho Orbit.
+Hỗ trợ IDE cho Orbit: snippet, tự động hoàn thành decorator, chẩn đoán nhẹ và lệnh. Extension nằm trong repo packages tại `packages/vscode-snippets` (tên package `orbit-vscode`, phiên bản `0.1.0`, publisher `orbit`, tương thích VS Code `^1.74.0`).
 
 ## Cài đặt
 
-Tìm kiếm "Orbit" trong kho tiện ích VS Code, hoặc cài đặt từ VSIX:
+Extension hiện cài từ checkout cục bộ / VSIX (chưa lên Marketplace):
 
 ```bash
+cd packages/vscode-snippets
+bun install
+bun run compile
+# sau đó đóng gói hoặc cài thư mục thành VSIX:
 code --install-extension orbit-vscode-0.1.0.vsix
 ```
 
+Hoặc copy thư mục extension vào `~/.vscode/extensions/` rồi reload VS Code. Extension kích hoạt trên file TypeScript và khi workspace chứa `orbit.config.ts`.
+
 ## Tính năng
 
-### Đoạn mã
+### Đoạn mã (Snippets)
 
-Nhập tiền tố và nhấn Tab để chèn đoạn mã:
+Nhập tiền tố trong file TypeScript và nhấn Tab:
 
 | Tiền tố | Mô tả |
-|---------|------|
-| `bg-module` | Tạo một module |
-| `bg-controller` | Tạo một controller |
-| `bg-service` | Tạo một service |
-| `bg-guard` | Tạo một guard |
-| `bg-pipe` | Tạo một pipe |
-| `bg-interceptor` | Tạo một interceptor |
-| `bg-middleware` | Tạo middleware |
-| `bg-filter` | Tạo bộ lọc ngoại lệ |
-
-#### Đoạn mã Module
-
-```typescript
-// Nhập: bg-module + Tab
-@Module({
-  imports: [],
-  controllers: [],
-  providers: [],
-  exports: [],
-})
-export class ${1:Name}Module {}
-```
-
-#### Đoạn mã Controller
-
-```typescript
-// Nhập: bg-controller + Tab
-@Controller('${1:path}')
-export class ${2:Name}Controller {
-  constructor(private readonly ${3:service}: ${4:Service}) {}
-
-  @Get()
-  findAll() {
-    return this.${3:service}.findAll();
-  }
-}
-```
+|---------|-------|
+| `bgcontroller` | Controller Orbit |
+| `bgservice` | Service Orbit |
+| `bgmodule` | Module Orbit |
+| `bgguard` | Guard Orbit |
+| `bgpipe` | Pipe Orbit |
+| `bginterceptor` | Interceptor Orbit |
+| `bgmiddleware` | Middleware Orbit |
+| `bgfilter` | Exception filter Orbit |
+| `bgresolver` | GraphQL resolver |
+| `bgobjecttype` | GraphQL ObjectType |
+| `bginputtype` | GraphQL InputType |
+| `bghandler` | Message handler microservice |
+| `bggateway` | WebSocket gateway |
+| `bgcron` | Tác vụ định kỳ |
+| `bghealth` | Controller health check |
+| `bgconfig` | Config service |
+| `bgtest` | Unit test |
+| `bge2e` | E2E test |
+| `bgget` / `bgpost` / `bgput` / `bgdelete` | Decorator route HTTP |
 
 ### Tự động hoàn thành Decorator
 
-Nhấn `@` để xem các decorator có sẵn:
-
-- `@Module` - Decorator module
-- `@Controller` - Decorator controller
-- `@Injectable` - Decorator injectable
-- `@Get`, `@Post`, `@Put`, `@Delete`, `@Patch` - Decorator route
-- `@UseGuards`, `@UsePipes`, `@UseInterceptors` - Decorator pipeline
+Gõ `@` để xem gợi ý `Module`, `Controller`, `Injectable`, `Get`, `Post`, `Put`, `Delete`, `Patch`, `UseGuards`, `UsePipes`, `UseInterceptors`.
 
 ### Chẩn đoán
 
-Xác thực decorator theo thời gian thực:
+Khi `orbit.enableDiagnostics` bật, extension kiểm tra tài liệu TypeScript đang mở:
 
-- Cảnh báo khi controller không có provider
-- Xác thực cấu trúc module
-- Kiểm tra các lỗi phổ biến
+- Thêm gợi ý khi khối `@Module({ controllers: [...] })` có `controllers` nhưng không có `providers`
+- Thu thập tên lớp `@Injectable()` cho inline hint
+
+Chẩn đoán cố tình đơn giản (dùng regex); đây là gợi ý, không phải trình biên dịch.
 
 ### Lệnh
 
-Truy cập qua Bảng lệnh (Ctrl+Shift+P / Cmd+Shift+P):
+Mở Command Palette:
 
-| Lệnh | Mô tả |
-|------|------|
-| `Orbit: Generate Module` | Tạo một module mới |
-| `Orbit: Generate Controller` | Tạo một controller mới |
-| `Orbit: Generate Service` | Tạo một service mới |
-| `Orbit: Show DI Graph` | Hiển thị đồ thị tiêm phụ thuộc |
-| `Orbit: Show Routes` | Xem tất cả route của ứng dụng |
+| Lệnh | Tiêu đề palette | Hành động |
+|---|---|---|
+| `orbit.generateModule` | Orbit: Generate Module | Hỏi tên rồi chạy `orbit generate module <name>` trong terminal tích hợp |
+| `orbit.generateController` | Orbit: Generate Controller | Chạy `orbit generate controller <name>` |
+| `orbit.generateService` | Orbit: Generate Service | Chạy `orbit generate service <name>` |
+| `orbit.showDiGraph` | Orbit: Show DI Graph | Mở webview mô tả đồ thị DI (trỏ tới devtools) |
+| `orbit.showRoutes` | Orbit: Show Routes | Mở webview bảng route |
+
+Các lệnh generate cần Orbit CLI trên `PATH` (`bun add -g @galaxy-stack/orbit-cli`). Webview DI Graph và Routes hiển thị hướng dẫn/bảng mẫu, không phải dữ liệu sống — muốn dữ liệu sống hãy chạy [dashboard Devtools](/vi/ecosystem/devtools).
 
 ### Cấu hình
-
-Cài đặt (File > Preferences > Settings):
 
 ```json
 {
@@ -97,38 +81,12 @@ Cài đặt (File > Preferences > Settings):
 }
 ```
 
-## Thêm đoạn mã
+### Phím tắt
 
-### GraphQL
-
-| Tiền tố | Mô tả |
-|---------|------|
-| `bg-resolver` | Tạo một resolver |
-| `bg-objecttype` | Tạo một ObjectType |
-| `bg-inputtype` | Tạo một InputType |
-
-### Microservices
-
-| Tiền tố | Mô tả |
-|---------|------|
-| `bg-handler` | Tạo bộ xử lý tin nhắn |
-| `bg-gateway` | Tạo WebSocket gateway |
-
-### Kiểm thử
-
-| Tiền tố | Mô tả |
-|---------|------|
-| `bg-test` | Tạo kiểm thử đơn vị |
-| `bg-e2e-test` | Tạo kiểm thử e2e |
-
-## Phím tắt bàn phím
-
-- `Ctrl+Shift+G` (Windows/Linux) hoặc `Cmd+Shift+G` (Mac): Tạo thành phần
-- `Ctrl+Shift+R` (Windows/Linux) hoặc `Cmd+Shift+R` (Mac): Hiển thị route
+Manifest không đóng góp phím tắt mặc định. Hãy tự gán trong Keyboard Shortcuts (ví dụ `Ctrl+Shift+G` / `Cmd+Shift+G` → `orbit.generateModule`).
 
 ## Mẹo
 
-1. **Tạo Module nhanh**: Sử dụng đoạn mã `bg-module` và điền tên
-2. **Thêm Route**: Đặt con trỏ trong controller, sử dụng `bg-get` hoặc `bg-post`
-3. **Xem Phụ thuộc**: Sử dụng "Show DI Graph" để hiển thị cấu trúc module
-4. **Gỡ lỗi Route**: Sử dụng "Show Routes" để xem tất cả endpoint đã đăng ký
+1. Dùng snippet `bgcontroller` / `bgmodule` để dựng nhanh, rồi chạy `orbit generate` cho resource đầy đủ.
+2. Muốn xem route và DI thật, dùng [dashboard Devtools](/vi/ecosystem/devtools).
+3. Snippet `bge2e` và `bgtest` theo phong cách `bun:test` + `@galaxy-stack/orbit-testing`.

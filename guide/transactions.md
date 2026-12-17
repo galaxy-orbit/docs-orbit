@@ -5,74 +5,65 @@ Handle database transactions safely with `@galaxy-stack/orbit-database`.
 ## Basic Transaction
 
 ```typescript
-import { Injectable } from '@galaxy-stack/orbit-common';
-import { DatabaseService, Transaction } from '@galaxy-stack/orbit-database';
+import { Inject, Injectable } from '@galaxy-stack/orbit-core';
+import { BunDataSource, DATA_SOURCE } from '@galaxy-stack/orbit-database';
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly db: DatabaseService) {}
+  constructor(@Inject(DATA_SOURCE) private readonly dataSource: BunDataSource) {}
 
   async createOrder(userId: number, items: OrderItem[]) {
-    return this.db.transaction(async (tx) => {
-      const order = await tx.insert(orders).values({ userId }).returning();
+    return this.dataSource.transaction(async (tx) => {
+      const order = await tx.getRepository(Order).create({ userId });
       
       for (const item of items) {
-        await tx.insert(orderItems).values({
-          orderId: order[0].id,
+        await tx.getRepository(OrderItem).create({
+          orderId: order.id,
           ...item,
         });
         
-        await tx
-          .update(products)
-          .set({ stock: sql`stock - ${item.quantity}` })
-          .where(eq(products.id, item.productId));
+        await tx.query(
+          'UPDATE products SET stock = stock - $1 WHERE id = $2',
+          [item.quantity, item.productId],
+        );
       }
       
-      return order[0];
+      return order;
     });
   }
 }
 ```
+
+The `transaction()` callback receives a transactional `BunDataSource` (`tx`) with the same API: `getRepository()`, `query()`, `getDrizzle()`.
 
 ## Transaction Decorator
 
 ```typescript
-import { Transactional } from '@galaxy-stack/orbit-database';
+import { Inject, Injectable } from '@galaxy-stack/orbit-core';
+import { BunDataSource, DATA_SOURCE, Transactional } from '@galaxy-stack/orbit-database';
 
 @Injectable()
 export class PaymentService {
+  constructor(@Inject(DATA_SOURCE) readonly dataSource: BunDataSource) {}
+
   @Transactional()
   async processPayment(orderId: number, amount: number) {
-    await this.deductBalance(amount);
-    await this.updateOrderStatus(orderId, 'paid');
-    await this.createPaymentRecord(orderId, amount);
+    await this.dataSource.getRepository(Balance).update(orderId, { amount });
+    await this.dataSource.getRepository(Order).update(orderId, { status: 'paid' });
   }
 }
 ```
 
-## Nested Transactions
-
-```typescript
-async complexOperation() {
-  return this.db.transaction(async (tx) => {
-    await this.step1(tx);
-    
-    await tx.transaction(async (nestedTx) => {
-      await this.step2(nestedTx);
-      await this.step3(nestedTx);
-    });
-    
-    await this.step4(tx);
-  });
-}
-```
+The decorator looks for `this.dataSource` (or `this._dataSource`) on the instance; when absent, the method runs normally. `@Transactional({ isolationLevel, readOnly })` accepts `TransactionOptions`.
 
 ## Rollback Handling
+
+Throwing inside the `transaction()` callback rolls back automatically:
 
 ```typescript
 async transferFunds(from: number, to: number, amount: number) {
   try {
-    return await this.db.transaction(async (tx) => {
+    return await this.dataSource.transaction(async (tx) => {
       const sender = await this.getBalance(from, tx);
       
       if (sender.balance < amount) {
@@ -85,7 +76,12 @@ async transferFunds(from: number, to: number, amount: number) {
       return { success: true };
     });
   } catch (error) {
-    return { success: false, error: error.message };
+    return { success: false, error: (error as Error).message };
   }
 }
 ```
+
+## Notes
+
+- `dataSource.transaction(fn, options?)` relies on Drizzle's `db.transaction()`; if the driver does not support it, the callback runs against `dataSource` itself (no rollback).
+- Methods wrapped with `@Transactional()` must access data through `this.dataSource`; repositories captured outside the transaction scope do not participate.

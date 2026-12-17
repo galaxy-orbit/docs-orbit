@@ -5,10 +5,10 @@ Giao thức nhắn tin NATS hiệu suất cao.
 ## Thiết lập máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-nats';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.NATS,
   options: {
     servers: ['nats://localhost:4222'],
@@ -16,7 +16,8 @@ const app = await BunFactory.createMicroservice(AppModule, {
   },
 });
 
-await app.listen();
+server.addHandler('orders.create', async (data: any) => ({ orderId: Date.now(), ...data }));
+await server.listen();
 ```
 
 ## Nhóm hàng đợi
@@ -36,7 +37,8 @@ Nhóm hàng đợi cho phép cân bằng tải giữa các instance dịch vụ:
 ## Đăng ký ký tự đại diện
 
 ```typescript
-@Controller()
+import { MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+
 export class NotificationsHandler {
   @MessagePattern('notifications.*')
   handleNotification(@Payload() data: any) {
@@ -53,6 +55,10 @@ export class NotificationsHandler {
 ## Cấu hình khách hàng
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-nats';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -74,6 +80,9 @@ export class AppModule {}
 ## Xuất bản sự kiện
 
 ```typescript
+import { Injectable, Inject } from '@galaxy-stack/orbit-core';
+import { ClientProxy } from '@galaxy-stack/orbit-microservices';
+
 @Injectable()
 export class EventsService {
   constructor(@Inject('NATS_SERVICE') private client: ClientProxy) {}

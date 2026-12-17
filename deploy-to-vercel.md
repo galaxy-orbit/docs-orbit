@@ -1,12 +1,19 @@
-# Hướng dẫn Deploy orbit/docs lên Vercel
+# Deploying the Docs to Vercel
 
-Hướng dẫn chi tiết này sẽ giúp bạn deploy dự án tài liệu orbit/docs lên Vercel một cách dễ dàng.
+This guide deploys the `docs-orbit` VitePress site (English at `/`, Vietnamese at `/vi/`) to Vercel. The project already ships the required configuration.
 
-## Kiểm tra cấu hình hiện tại
+## How `docs-orbit` is deployed today
 
-Dự án đã có sẵn các file cấu hình cần thiết cho việc deploy lên Vercel:
+The site is live at **[galaxy-orbit-framework.vercel.app](https://galaxy-orbit-framework.vercel.app/)** and is connected to the `galaxy-orbit/docs-orbit` repository: **Vercel rebuilds and deploys it automatically on every push to `main`** (production branch), using the `vercel.json` in the repository root. No manual `vercel` command is needed for normal documentation updates.
 
-### package.json
+`docs-orbit` is versioned and released independently of the npm packages: it is a private workspace-style docs project (not published to npm), and the framework release flow (`changeset version` + `scripts/sync-repo.sh <pkg> push` for the standalone `orbit-<name>` repositories) does not deploy it — pushing docs changes to `main` is the deploy. See [Release & publishing](/guide/architecture#release-publishing) for the package release flow.
+
+The rest of this page keeps the from-scratch dashboard/CLI instructions (useful for a fork, a new Vercel project, or the first-time setup) plus troubleshooting for failed builds.
+
+## Current configuration
+
+### `package.json`
+
 ```json
 {
   "name": "orbit-docs",
@@ -26,89 +33,89 @@ Dự án đã có sẵn các file cấu hình cần thiết cho việc deploy l�
 }
 ```
 
-### vercel.json
+### `vercel.json`
+
 ```json
 {
   "buildCommand": "npm run docs:build",
   "outputDirectory": ".vitepress/dist",
   "installCommand": "npm install",
-  "framework": "vitepress"
+  "framework": "vitepress",
+  "cleanUrls": true
 }
 ```
 
-## Phương pháp 1: Deploy qua giao diện Vercel (Khuyến nghị)
+VitePress is installed as a devDependency; install with `bun install` / `npm install` before building. Always verify locally with `bun run build` (the build fails on dead internal links) before deploying.
 
-1. Truy cập [vercel.com](https://vercel.com) và đăng nhập vào tài khoản của bạn
-2. Click vào nút "New Project"
-3. Import repository chứa orbit/docs:
-   - Nếu bạn đã kết nối GitHub, chọn repository từ danh sách
-   - Nếu chưa, kết nối tài khoản GitHub và chọn repository
-4. Trong phần "Configure Project":
-   - Framework Preset: Chọn "Other"
+## Option 1: Deploy via the Vercel dashboard (recommended)
+
+1. Go to [vercel.com](https://vercel.com) and sign in.
+2. Click **New Project**.
+3. Import the repository containing `docs-orbit`:
+   - If GitHub is connected, pick the repository from the list.
+   - Otherwise connect GitHub and select it.
+4. Under **Configure Project**:
+   - Framework Preset: **Other**
    - Build Command: `npm run docs:build`
    - Output Directory: `.vitepress/dist`
    - Install Command: `npm install`
-5. Click "Deploy" để bắt đầu quá trình deploy
+5. Click **Deploy**. When the build finishes you get a public URL for the documentation site.
 
-Quá trình deploy sẽ mất vài phút. Sau khi hoàn tất, bạn sẽ nhận được URL công khai cho trang tài liệu.
+## Option 2: Deploy with the Vercel CLI
 
-## Phương pháp 2: Deploy bằng Vercel CLI
-
-### Cài đặt Vercel CLI
-
-Nếu bạn chưa cài đặt Vercel CLI, hãy chạy lệnh sau:
+### Install the Vercel CLI
 
 ```bash
 npm install -g vercel
 ```
 
-### Đăng nhập vào Vercel
+### Sign in
 
 ```bash
 vercel login
 ```
 
-### Deploy dự án
+### Deploy the project
 
-Đi tới thư mục docs và thực hiện deploy:
+Run from the docs project directory:
 
 ```bash
-cd orbit/docs
+cd docs-orbit
 vercel
 ```
 
-Làm theo hướng dẫn trên màn hình để cấu hình dự án. Trong quá trình cấu hình:
-- Khi được hỏi "Set up and deploy?", chọn `Y`
-- Khi được hỏi "Which scope do you want to deploy to?", chọn scope phù hợp
-- Khi được hỏi "Found project "orbit-docs". Link to it?", chọn `Y` nếu đây là lần deploy tiếp theo
-- Khi được hỏi các câu hỏi về cấu hình, sử dụng các giá trị:
+Answer the prompts:
+- "Set up and deploy?" → `Y`
+- "Which scope do you want to deploy to?" → pick the appropriate scope
+- "Found project \"orbit-docs\". Link to it?" → `Y` on subsequent deploys
+- Configuration values:
   - Build Command: `npm run docs:build`
   - Output Directory: `.vitepress/dist`
   - Install Command: `npm install`
 
-## Cấu hình Domain (Tùy chọn)
+## Custom domain (optional)
 
-Sau khi deploy thành công, bạn có thể cấu hình domain tùy chỉnh:
+After a successful deploy:
 
-1. Truy cập Dashboard của Vercel
-2. Chọn dự án vừa deploy
-3. Vào tab "Settings"
-4. Chọn "Domains"
-5. Thêm domain mong muốn và làm theo hướng dẫn
+1. Open the Vercel dashboard.
+2. Select the project.
+3. Go to **Settings → Domains**.
+4. Add the desired domain and follow the DNS instructions.
 
-## Thiết lập Auto-Deploy (Đã được cấu hình)
+## Auto-deploy
 
-Dự án sẽ tự động build và deploy mỗi khi bạn push code mới lên repository vì đã có file `vercel.json`.
+With `vercel.json` in place and the Vercel project connected to `galaxy-orbit/docs-orbit`, Vercel rebuilds and deploys the site on every push to `main` (the production branch). Pull requests from the same repository get preview deployments; every push to `main` updates production. Only the committed `docs-orbit/` tree is deployed — run `bun run docs:build` locally before pushing so dead links fail in review rather than in the Vercel build log.
 
 ## Troubleshooting
 
-Nếu gặp lỗi trong quá trình deploy:
+If a deploy fails:
 
-1. Kiểm tra lại các script trong `package.json`
-2. Đảm bảo rằng `vercel.json` được cấu hình đúng
-3. Kiểm tra log build trong Vercel Dashboard để xác định lỗi cụ thể
+1. Re-check the scripts in `package.json`.
+2. Confirm `vercel.json` is present and valid.
+3. Inspect the build log in the Vercel dashboard for the specific error.
+4. Run `bun run build` locally — dead links, missing pages or invalid sidebar entries surface as build errors.
 
-## Liên kết hữu ích
+## Useful links
 
-- [Tài liệu Vercel](https://vercel.com/docs)
-- [Tài liệu VitePress](https://vitepress.dev/)
+- [Vercel documentation](https://vercel.com/docs)
+- [VitePress documentation](https://vitepress.dev/)

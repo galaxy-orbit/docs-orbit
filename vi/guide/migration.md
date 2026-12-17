@@ -30,10 +30,13 @@ orbit migrate ./my-nestjs-app
 ```
 
 Công cụ di chuyển sẽ:
-- Cập nhật các câu lệnh nhập từ `@nestjs/*` sang `@galaxy-stack/orbit-*`
-- Thay đổi `NestFactory` thành `BunFactory`
-- Cập nhật các phụ thuộc trong `package.json`
-- Tạo các file sao lưu (`.bak`)
+- Cập nhật import từ `@nestjs/*` sang `@galaxy-stack/orbit-*` (`@nestjs/common` tách thành core + common)
+- Viết lại `NestFactory.create` thành `OrbitFactory.create` (đổi tên import và bỏ tham số generic); `NestFactory.createMicroservice` / `createApplicationContext` được báo kèm thay thế thật (`MicroserviceFactory.create`, hoặc `OrbitFactory.create` + `app.close()`)
+- Viết lại `bcrypt.hash`/`bcrypt.compare` thành `Bun.password.hash`/`Bun.password.verify` và `AuthGuard('jwt')` thành `AuthGuard` do DI cung cấp từ `@galaxy-stack/orbit-auth`
+- Cập nhật `package.json` (thêm `@galaxy-stack/orbit-*` + `reflect-metadata`, bỏ `@nestjs/cli`/`@nestjs/schematics`, đổi `@nestjs/testing` sang `@galaxy-stack/orbit-testing`) và `src/main.ts`
+- Sao lưu file đã sửa thành `<file>.bak` (tắt bằng `--skip-backup`)
+
+Công cụ **không** viết lại module, controller, DTO hay code database, và không có tùy chọn `--skip-git`. Hãy chạy `orbit migrate analyze ./my-nestjs-app` trước.
 
 ### Chỉ cập nhật nhập
 
@@ -83,13 +86,17 @@ export class User {
   name: string;
 }
 
-// Sau (Drizzle)
-import { pgTable, serial, text } from 'drizzle-orm/pg-core';
+// Sau (Drizzle + entity của orbit-database)
+import { Entity, Column, PrimaryGeneratedColumn } from '@galaxy-stack/orbit-database';
 
-export const users = pgTable('users', {
-  id: serial('id').primaryKey(),
-  name: text('name').notNull(),
-});
+@Entity('users')
+export class User {
+  @PrimaryGeneratedColumn('increment')
+  id!: number;
+
+  @Column()
+  name!: string;
+}
 ```
 
 Mẫu Repository:
@@ -99,14 +106,20 @@ Mẫu Repository:
 @InjectRepository(User)
 private userRepository: Repository<User>
 
-// Sau (Drizzle)
-@InjectDatabase()
-private db: Database
+// Sau (Orbit)
+import { Inject } from '@galaxy-stack/orbit-core';
+import { DATA_SOURCE, BunDataSource, InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+
+constructor(@Inject(DATA_SOURCE) private dataSource: BunDataSource) {
+  this.userRepository = dataSource.getRepository(User);
+}
 
 async findAll() {
-  return this.db.select().from(users);
+  return this.userRepository.findAll();
 }
 ```
+
+`DatabaseModule.forFeature([User], tableMap)` đăng ký và export token chuỗi `REPOSITORY_User`, nên `@Inject('REPOSITORY_User') repo: Repository<User>` hoạt động. Bản thân `InjectRepository(entity)` chỉ ghi metadata (`database:repository`) và không gắn token inject — hãy inject `DATA_SOURCE` rồi gọi `getRepository()` (hoặc dùng `@Inject('REPOSITORY_User')`) như trên.
 
 ### Xác thực (Passport → @galaxy-stack/orbit-auth)
 
@@ -114,11 +127,14 @@ async findAll() {
 // Trước (Passport)
 @UseGuards(AuthGuard('jwt'))
 
-// Sau
-import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
+// Sau — AuthGuard đọc JWT cấu hình trong AuthModule.forRoot
+import { UseGuards } from '@galaxy-stack/orbit-core';
+import { AuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(AuthGuard)
 ```
+
+`AuthGuard` và `JwtAuthGuard` đều được `AuthModule.forRoot({ jwt: { secret }, guard: { extractToken?, validateUser? } })` cung cấp và export. `JwtAuthGuard` khởi tạo độc lập được (`new JwtAuthGuard({ secret })`). Công cụ di chuyển đổi `AuthGuard('jwt')` thành `AuthGuard` do DI cung cấp và cảnh báo cấu hình `AuthModule.forRoot` cùng filter `@Catch(UnauthorizedException)` cho phản hồi 401. Strategy không phải JWT được cảnh báo cần guard tự viết.
 
 Dịch vụ JWT:
 
@@ -138,7 +154,7 @@ import * as bcrypt from 'bcrypt';
 const hash = await bcrypt.hash(password, 10);
 const isValid = await bcrypt.compare(password, hash);
 
-// Sau (native Bun)
+// Sau (native Bun, hoặc dùng PasswordService của orbit-auth)
 const hash = await Bun.password.hash(password);
 const isValid = await Bun.password.verify(password, hash);
 ```
@@ -215,17 +231,14 @@ const app = await BunFactory.create(AppModule);
 
 ## Ghi chú về tính tương thích
 
-### Hoàn toàn tương thích
+### Tương thích tốt
 - Hệ thống module (`@Module`)
 - Controllers và định tuyến
 - Tiêm phụ thuộc
 - Guards, Pipes, Interceptors
 - Bộ lọc ngoại lệ
 - GraphQL resolvers
-- Mẫu microservice
-- WebSocket gateways
-- Lập lịch
-- Kiểm tra sức khỏe
+- Không có tích hợp sẵn cho microservice/WebSocket/schedule/health-check vào HTTP app của `OrbitFactory` — dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`, và `WebSocketsModule`, `ScheduleModule`, `TerminusModule` riêng
 
 ### Yêu cầu cập nhật thủ công
 - TypeORM/Mongoose → Drizzle
@@ -235,5 +248,7 @@ const app = await BunFactory.create(AppModule);
 - Các tính năng đặc thù nền tảng
 
 ### Không được hỗ trợ
-- Nest CLI schematics (sử dụng `orbit generate`)
-- Nest DevTools (sử dụng `@galaxy-stack/orbit-devtools`)
+- Nest CLI schematics (dùng `orbit generate` của Orbit CLI chỉ chạy Bun)
+- Nest DevTools (dùng `@galaxy-stack/orbit-devtools`)
+- Saga của `@nestjs/cqrs` (CQRS của Orbit có bus, event publisher, aggregate root nhưng chưa có `@Saga()`)
+- Đóng gói module (`exports` là metadata; mọi provider dùng chung một container) và versioning API tự động (`VersioningManager` độc lập)

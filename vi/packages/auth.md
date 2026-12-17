@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-auth
 
-Xác thực JWT và băm mật khẩu sử dụng khả năng gốc của Bun.
+Xác thực JWT và băm mật khẩu bằng khả năng gốc của Bun.
 
 ## Cài đặt
 
@@ -16,19 +16,32 @@ import { AuthModule } from '@galaxy-stack/orbit-auth';
 
 @Module({
   imports: [
-    AuthModule.register({
-      secret: process.env.JWT_SECRET,
-      expiresIn: '7d',
-      algorithm: 'HS256',
+    AuthModule.forRoot({
+      jwt: {
+        secret: process.env.JWT_SECRET,
+        signOptions: { algorithm: 'HS256', expiresIn: '7d' },
+        verifyOptions: { issuer: 'my-app' },
+      },
+      password: { algorithm: 'argon2id' },
+      guard: {
+        // tùy chọn: trích xuất token / tra cứu người dùng tùy chỉnh
+        // extractToken: (req) => req.headers.get('x-api-key'),
+        // validateUser: async (payload) => usersService.findById(payload.sub),
+      },
+      isGlobal: true, // mặc định true
     }),
   ],
 })
 export class AppModule {}
 ```
 
+`AuthModule.forRoot(options?)` (và `forRootAsync({ imports?, useFactory, inject?, isGlobal? })`) cung cấp và export `JwtService`, `PasswordService`, `AuthGuard` và `JwtAuthGuard`. Ngoài ra có `JwtModule.register(options)` / `registerAsync(...)` cho module chỉ dùng JWT.
+
+`AuthModuleOptions`: `{ jwt?: JwtModuleOptions, password?: PasswordHashOptions, guard?: Omit<AuthGuardOptions, 'jwtService'>, isGlobal? }`. `JwtModuleOptions`: `{ secret?, publicKey?, privateKey?, signOptions?, verifyOptions? }`; `signOptions` nhận `algorithm`, `expiresIn`, `issuer`, `audience`, `subject`, `jwtid`, `notBefore`; `verifyOptions` nhận `algorithms`, `issuer`, `audience`, `subject`, `clockTolerance`, `maxTokenAge`. Gói `jose` cần có lúc chạy để ký/xác minh.
+
 ## Băm mật khẩu
 
-Sử dụng triển khai Argon2 gốc của Bun:
+`PasswordService` băm bằng API mật khẩu gốc của Bun (`Bun.password`, mặc định bcrypt; Argon2 khi có sẵn):
 
 ```typescript
 import { Injectable } from '@galaxy-stack/orbit-core';
@@ -49,15 +62,7 @@ export class UserService {
 }
 ```
 
-### Tùy chọn băm
-
-```typescript
-await passwordService.hash(password, {
-  algorithm: 'argon2id',  // 'argon2id' | 'argon2i' | 'argon2d'
-  memoryCost: 65536,      // 64 MB
-  timeCost: 3,            // số lần lặp
-});
-```
+`PasswordHashOptions`: `{ algorithm?: 'bcrypt' | 'argon2id' | 'argon2d' | 'argon2i', memoryCost?, timeCost? }`. `hash(password, options?)` và `verify(password, hash)` đều trả về Promise; `needsRehash(hash, options?)` cho biết hash hiện tại có dùng tham số cũ hay không.
 
 ## Dịch vụ JWT
 
@@ -71,7 +76,6 @@ export class AuthService {
 
   async login(user: User) {
     const payload = { sub: user.id, email: user.email };
-    
     return {
       accessToken: await this.jwtService.sign(payload),
       expiresIn: '7d',
@@ -82,7 +86,7 @@ export class AuthService {
     try {
       return await this.jwtService.verify(token);
     } catch {
-      throw new UnauthorizedException('Token không hợp lệ');
+      throw new UnauthorizedException('Invalid token');
     }
   }
 
@@ -92,6 +96,8 @@ export class AuthService {
 }
 ```
 
+Phương thức `JwtService`: `sign(payload, options?)`, `verify<T>(token, options?)`, `decode<T>(token)`, `signAsync(payload, options?)`, `verifyAsync<T>(token, options?)` — tất cả đều async (trả về Promise; `decode` trả về `T | null`).
+
 ### Tùy chọn ký
 
 ```typescript
@@ -100,7 +106,7 @@ await jwtService.sign(payload, {
   issuer: 'my-app',
   audience: 'my-api',
   subject: user.id,
-  notBefore: '10s',       // token không hợp lệ trước 10 giây
+  notBefore: '10s',       // token chưa hợp lệ trước 10 giây
 });
 ```
 
@@ -110,46 +116,60 @@ await jwtService.sign(payload, {
 await jwtService.verify(token, {
   issuer: 'my-app',
   audience: 'my-api',
-  clockTolerance: 60,     // 60 giây dung sai
+  clockTolerance: 60,     // dung sai 60 giây
 });
 ```
 
-## Guard xác thực
+## JwtAuthGuard
+
+Dùng guard có sẵn (được `AuthModule.forRoot` đăng ký):
 
 ```typescript
-import { Injectable, CanActivate, ExecutionContext } from '@galaxy-stack/orbit-core';
-import { JwtService } from '@galaxy-stack/orbit-auth';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, CurrentUser, Roles, Public, type JwtPayload } from '@galaxy-stack/orbit-auth';
 
-@Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(private jwtService: JwtService) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractToken(request);
-
-    if (!token) {
-      throw new UnauthorizedException('Không có token được cung cấp');
-    }
-
-    try {
-      const payload = await this.jwtService.verify(token);
-      request.user = payload;
-      return true;
-    } catch (error) {
-      throw new UnauthorizedException('Token không hợp lệ');
-    }
+@Controller('profile')
+@UseGuards(JwtAuthGuard)
+export class ProfileController {
+  @Get()
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
   }
 
-  private extractToken(request: Request): string | null {
-    const auth = request.headers.get('authorization');
-    if (!auth?.startsWith('Bearer ')) return null;
-    return auth.slice(7);
+  @Get('email')
+  email(@CurrentUser('email') email: string) {
+    return { email };
+  }
+
+  @Public()
+  @Get('health')
+  health() {
+    return { ok: true };
+  }
+
+  @Roles('admin')
+  @Get('admin')
+  adminOnly() {
+    return { secret: true };
   }
 }
 ```
 
-## Token làm mới
+`JwtAuthGuard` đọc header `Authorization: Bearer <token>` từ request (`Request` Web hoặc object mock thường), xác minh bằng `JwtService`, gắn payload vào `request.user` và thực thi `@Public()` / `@Roles(...)`. Khi từ chối sẽ ném `UnauthorizedException` (401) hoặc `ForbiddenException` (403).
+
+Cũng hỗ trợ khởi tạo độc lập:
+
+```typescript
+import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
+
+const guard = new JwtAuthGuard({ secret: process.env.JWT_SECRET });
+// hoặc: new JwtAuthGuard(jwtService)
+// hoặc: new JwtAuthGuard({ jwtService, extractToken, validateUser })
+```
+
+`JwtAuthGuardOptions`: `{ jwtService?, secret?, publicKey?, privateKey?, signOptions?, verifyOptions?, extractToken?, validateUser? }`. `AuthGuard` là lớp cơ sở (`new AuthGuard({ jwtService, extractToken?, validateUser? })`); `JwtAuthGuard` nhận `JwtAuthGuardOptions | JwtService`.
+
+## Refresh Token
 
 ```typescript
 @Injectable()
@@ -173,7 +193,7 @@ export class AuthService {
     const payload = await this.jwtService.verify(refreshToken);
     
     if (payload.type !== 'refresh') {
-      throw new UnauthorizedException('Token làm mới không hợp lệ');
+      throw new UnauthorizedException('Invalid refresh token');
     }
 
     const user = await this.userService.findById(payload.sub);
@@ -184,21 +204,17 @@ export class AuthService {
 
 ## Decorator
 
+`CurrentUser` là param decorator dựa trên `createParamDecorator`; truyền tên thuộc tính để lấy một trường: `@CurrentUser('id')`. `Public()` và `Roles(...roles)` áp dụng được ở cấp lớp hoặc phương thức.
+
 ```typescript
-import { createParamDecorator, ExecutionContext } from '@galaxy-stack/orbit-core';
+import { CurrentUser, Public, Roles } from '@galaxy-stack/orbit-auth';
 
-export const CurrentUser = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    return request.user;
-  },
-);
-
-// Sử dụng
-@Get('profile')
-@UseGuards(JwtAuthGuard)
-getProfile(@CurrentUser() user: JwtPayload) {
-  return user;
+@Controller('users')
+export class UsersController {
+  @Get('me')
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
+  }
 }
 ```
 
@@ -207,10 +223,23 @@ getProfile(@CurrentUser() user: JwtPayload) {
 ```typescript
 export {
   AuthModule,
+  JwtModule,
   JwtService,
   PasswordService,
-  JwtPayload,
-  JwtSignOptions,
-  JwtVerifyOptions,
+  AuthGuard,
+  JwtAuthGuard,
+  CurrentUser,
+  Public,
+  Roles,
+  UnauthorizedException,
+  ForbiddenException,
+  AUTH_GUARD,
+  AUTH_MODULE_OPTIONS,
+  JWT_SERVICE,
+  JWT_OPTIONS,
+  PASSWORD_SERVICE,
+  CURRENT_USER_METADATA,
+  PUBLIC_METADATA,
+  ROLES_METADATA,
 };
 ```

@@ -10,6 +10,8 @@ bun add -d @galaxy-stack/orbit-testing
 
 ## Kiểm thử đơn vị
 
+`Test.createTestingModule({ providers, controllers, imports? })` trả về builder với `compile()` async và các phương thức `overrideProvider/overrideGuard/overrideInterceptor/overridePipe` (mỗi phương thức trả về `OverrideProvider` với `useValue`, `useClass`, `useFactory`). `TestingModule.get()`/`getService()` đều async.
+
 ### Kiểm thử Services
 
 ```typescript
@@ -19,7 +21,7 @@ import { UserRepository } from './user.repository';
 
 describe('UserService', () => {
   let userService: UserService;
-  let userRepository: jest.Mocked<UserRepository>;
+  let userRepository: { findAll: any; findOne: any; create: any };
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -28,42 +30,32 @@ describe('UserService', () => {
         {
           provide: UserRepository,
           useValue: {
-            findAll: jest.fn(),
-            findOne: jest.fn(),
-            create: jest.fn(),
+            findAll: async () => [],
+            findOne: async () => null,
+            create: async (data: any) => ({ id: 1, ...data }),
           },
         },
       ],
     }).compile();
 
-    userService = module.get(UserService);
-    userRepository = module.get(UserRepository);
+    userService = await module.get(UserService);
+    userRepository = await module.get(UserRepository);
   });
 
   it('nên trả về tất cả người dùng', async () => {
     const users = [{ id: 1, name: 'John' }];
-    userRepository.findAll.mockResolvedValue(users);
+    userRepository.findAll = async () => users;
 
     const result = await userService.findAll();
 
     expect(result).toEqual(users);
-    expect(userRepository.findAll).toHaveBeenCalled();
-  });
-
-  it('nên tạo một người dùng', async () => {
-    const newUser = { name: 'Jane', email: 'jane@example.com' };
-    const createdUser = { id: 1, ...newUser };
-    userRepository.create.mockResolvedValue(createdUser);
-
-    const result = await userService.create(newUser);
-
-    expect(result).toEqual(createdUser);
-    expect(userRepository.create).toHaveBeenCalledWith(newUser);
   });
 });
 ```
 
 ### Kiểm thử Controllers
+
+Controller được resolve qua container; có thể gọi trực tiếp phương thức hoặc dùng `createHttpServer()` (xem phần HTTP Testing):
 
 ```typescript
 import { Test } from '@galaxy-stack/orbit-testing';
@@ -72,7 +64,6 @@ import { UserService } from './user.service';
 
 describe('UserController', () => {
   let controller: UserController;
-  let userService: jest.Mocked<UserService>;
 
   beforeEach(async () => {
     const module = await Test.createTestingModule({
@@ -81,25 +72,20 @@ describe('UserController', () => {
         {
           provide: UserService,
           useValue: {
-            findAll: jest.fn(),
-            findOne: jest.fn(),
-            create: jest.fn(),
+            findAll: async () => [{ id: 1, name: 'John' }],
+            findOne: async (id: string) => ({ id, name: 'John' }),
+            create: async (data: any) => ({ id: 1, ...data }),
           },
         },
       ],
     }).compile();
 
-    controller = module.get(UserController);
-    userService = module.get(UserService);
+    controller = await module.get(UserController);
   });
 
   it('nên trả về tất cả người dùng', async () => {
-    const users = [{ id: 1, name: 'John' }];
-    userService.findAll.mockResolvedValue(users);
-
     const result = await controller.findAll();
-
-    expect(result).toEqual(users);
+    expect(result).toHaveLength(1);
   });
 });
 ```
@@ -107,6 +93,8 @@ describe('UserController', () => {
 ## Mocking
 
 ### Sử dụng createMock
+
+`createMock(partial)` trả về object có kiểu `T` (bản thay thế một phần, không tự sinh mock kiểu jest):
 
 ```typescript
 import { createMock } from '@galaxy-stack/orbit-testing';
@@ -118,20 +106,25 @@ const mockUserService = createMock<UserService>({
 
 ### Sử dụng createSpyOn
 
+`createSpyOn(obj, method)` trả về `{ calls, mockReturnValue, mockImplementation }`:
+
 ```typescript
 import { createSpyOn } from '@galaxy-stack/orbit-testing';
 
 const spy = createSpyOn(userService, 'findAll');
-spy.mockResolvedValue([{ id: 1, name: 'John' }]);
+spy.mockReturnValue([{ id: 1, name: 'John' }]);
 
-// Sau đó
-expect(spy).toHaveBeenCalled();
+await userService.findAll();
+
+expect(spy.calls).toHaveLength(1);
 ```
 
 ## Kiểm thử Guards
 
+`createMockExecutionContext(options?)` tạo `ExecutionContext` kiểu Nest/Orbit cho guard, interceptor, pipe:
+
 ```typescript
-import { Test } from '@galaxy-stack/orbit-testing';
+import { Test, createMockExecutionContext } from '@galaxy-stack/orbit-testing';
 import { AuthGuard } from './auth.guard';
 
 describe('AuthGuard', () => {
@@ -142,7 +135,7 @@ describe('AuthGuard', () => {
       providers: [AuthGuard],
     }).compile();
 
-    guard = module.get(AuthGuard);
+    guard = await module.get(AuthGuard);
   });
 
   it('nên cho phép với token hợp lệ', async () => {
@@ -165,22 +158,18 @@ describe('AuthGuard', () => {
 });
 ```
 
+Ngữ cảnh giả có `getRequest()`, `getResponse()`, `getHandler()`, `getClass()`, `getArgs()`, `switchToHttp()`; header vừa truy cập được bằng object thường (có alias chữ thường) vừa có `get(name)` không phân biệt hoa thường.
+
 ## Kiểm thử Pipes
 
 ```typescript
 import { Test } from '@galaxy-stack/orbit-testing';
-import { ValidationPipe } from './validation.pipe';
+import { ZodValidationPipe } from '@galaxy-stack/orbit-validation';
+import { z } from 'zod';
 
-describe('ValidationPipe', () => {
-  let pipe: ValidationPipe;
-
-  beforeEach(async () => {
-    const module = await Test.createTestingModule({
-      providers: [ValidationPipe],
-    }).compile();
-
-    pipe = module.get(ValidationPipe);
-  });
+describe('ZodValidationPipe', () => {
+  const schema = z.object({ name: z.string().min(1), email: z.string().email() });
+  const pipe = new ZodValidationPipe(schema);
 
   it('nên cho phép dữ liệu hợp lệ', () => {
     const validData = { name: 'John', email: 'john@example.com' };
@@ -197,25 +186,42 @@ describe('ValidationPipe', () => {
 
 ## Ghi đè Providers
 
+Mỗi lời gọi `override*` trả về builder, nên cần gọi `overrideProvider`/`overrideGuard` riêng lẻ trước `compile()`:
+
 ```typescript
-const module = await Test.createTestingModule({
-  imports: [UserModule],
-})
-  .overrideProvider(UserRepository)
-  .useValue(mockUserRepository)
-  .overrideGuard(AuthGuard)
-  .useValue({ canActivate: () => true })
-  .compile();
+const builder = Test.createTestingModule({ imports: [UserModule] });
+builder.overrideProvider(UserRepository).useValue(mockUserRepository);
+builder.overrideGuard(AuthGuard).useValue({ canActivate: () => true });
+const module = await builder.compile();
 ```
+
+## Kiểm thử HTTP không cần socket
+
+```typescript
+import { Test } from '@galaxy-stack/orbit-testing';
+
+const module = await Test.createTestingModule({
+  controllers: [UserController],
+  providers: [UserService],
+}).compile();
+
+const http = module.createHttpServer();
+const res = await http.get('/users');
+expect(res.status).toBe(200);
+expect(await res.json()).toEqual([]);
+```
+
+`TestHttpServer` gọi handler trực tiếp (`handler.call(controller, body, params, request)`), không chạy guard/pipe pipeline đầy đủ — dùng E2E thật cho luồng HTTP đầy đủ.
 
 ## Kiểm thử với Cơ sở dữ liệu
 
 ```typescript
 describe('UserService (Tích hợp)', () => {
   let userService: UserService;
+  let module: TestingModule;
 
   beforeAll(async () => {
-    const module = await Test.createTestingModule({
+    module = await Test.createTestingModule({
       imports: [
         DatabaseModule.forRoot({
           type: 'sqlite',
@@ -225,15 +231,11 @@ describe('UserService (Tích hợp)', () => {
       ],
     }).compile();
 
-    userService = module.get(UserService);
-
-    // Chạy migration
-    await module.get(DatabaseService).runMigrations();
+    userService = await module.get(UserService);
   });
 
-  afterEach(async () => {
-    // Dọn dẹp dữ liệu
-    await module.get(DatabaseService).clearTables();
+  afterAll(async () => {
+    await module.close();
   });
 
   it('nên tạo và truy xuất người dùng', async () => {
@@ -248,6 +250,8 @@ describe('UserService (Tích hợp)', () => {
   });
 });
 ```
+
+Không có `DatabaseService.runMigrations()`/`clearTables()` — hãy chuẩn bị dữ liệu qua repository hoặc `DATA_SOURCE` (`query()`) trực tiếp. Xem [Kiểm thử E2E](/vi/guide/e2e-testing) cho `createE2EModule`/`e2eTest`/`runScenario`.
 
 ## Chạy Kiểm thử
 

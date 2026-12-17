@@ -17,13 +17,26 @@ import { GraphQLModule } from '@galaxy-stack/orbit-graphql';
 @Module({
   imports: [
     GraphQLModule.forRoot({
-      autoSchemaFile: true,
-      playground: true,
       path: '/graphql',
+      playground: true,
+      introspection: true,
+      resolvers: [UserResolver],
     }),
   ],
 })
 export class AppModule {}
+```
+
+`GraphQLModule.forRoot(options)` dựng schema và cung cấp `GRAPHQL_SCHEMA` cùng `'GraphQLHandler'`; các resolver trong `resolvers` được đăng ký làm provider DI. Module không tự gắn route HTTP — lấy handler và chuyển tiếp:
+
+```typescript
+const app = await OrbitFactory.create(AppModule);
+const handler = await app.getContainer().resolve<GraphQLHandler>('GraphQLHandler');
+app.use(async (request, next) => {
+  if (new URL(request.url).pathname !== '/graphql') return next();
+  return handler.handle(request);
+});
+await app.listen();
 ```
 
 ## Kiểu đối tượng
@@ -50,13 +63,12 @@ export class User {
 }
 ```
 
+Khi bỏ `typeFn`, kiểu `design:type` được dùng: `String` → `String`, `Number` → `Float`, `Boolean` → `Boolean`, `Date` → `DateTime` (ISO-8601), enum đã đăng ký → GraphQL enum.
+
 ## Resolver
 
 ```typescript
-import { Resolver, Query, Mutation, Args, Int } from '@galaxy-stack/orbit-graphql';
-import { UserService } from './user.service';
-import { User } from './user.type';
-import { CreateUserInput } from './dto/create-user.input';
+import { Resolver, Query, Mutation, Args, Int, ID } from '@galaxy-stack/orbit-graphql';
 
 @Resolver(() => User)
 export class UserResolver {
@@ -68,7 +80,7 @@ export class UserResolver {
   }
 
   @Query(() => User, { nullable: true })
-  user(@Args('id', { type: () => Int }) id: number) {
+  user(@Args('id', { type: () => ID }) id: string) {
     return this.userService.findOne(id);
   }
 
@@ -78,6 +90,8 @@ export class UserResolver {
   }
 }
 ```
+
+`@Query(() => Type, options?)` / `@Mutation(() => Type, options?)` nhận hàm trả về kiểu; field gốc và tham số **mặc định non-null** — truyền `{ nullable: true }` để cho phép bỏ trống. `@Args(name, { type?, nullable?, defaultValue? })` — bỏ `type` sẽ suy ra từ `design:paramtypes` (kể cả `@InputType()`); dùng lớp `@ArgsType()` với `@Args()` không tên để mở rộng các field thành tham số cấp cao nhất. `GraphQLHandler` trả **400** cho JSON hỏng, thiếu query, lỗi cú pháp và lỗi validation, còn **200** kèm `errors` cho lỗi thực thi resolver.
 
 ## Kiểu đầu vào
 
@@ -98,6 +112,8 @@ export class CreateUserInput {
 ```
 
 ## Field Resolver
+
+`@ResolveField()` gắn resolver cho trường đã khai báo trên `@ObjectType()` đích (tham chiếu qua `@Resolver(() => User)`):
 
 ```typescript
 @Resolver(() => User)
@@ -140,17 +156,18 @@ export class UserResolver {
 ## Subscription
 
 ```typescript
-import { Resolver, Subscription, Mutation } from '@galaxy-stack/orbit-graphql';
-import { PubSub } from '@galaxy-stack/orbit-graphql';
+import { Resolver, Subscription, Mutation, Args, PubSub } from '@galaxy-stack/orbit-graphql';
 
 const pubSub = new PubSub();
 
 @Resolver()
 export class NotificationResolver {
   @Subscription(() => Notification, {
+    name: 'notificationAdded',
     filter: (payload, variables) => {
-      return payload.userId === variables.userId;
+      return payload.notificationAdded.userId === variables.userId;
     },
+    resolve: (payload) => payload.notificationAdded,
   })
   notificationAdded(@Args('userId') userId: string) {
     return pubSub.asyncIterator('notificationAdded');
@@ -159,37 +176,62 @@ export class NotificationResolver {
   @Mutation(() => Notification)
   async sendNotification(@Args('input') input: SendNotificationInput) {
     const notification = await this.notificationService.create(input);
-    pubSub.publish('notificationAdded', notification);
+    await pubSub.publish('notificationAdded', { notificationAdded: notification });
     return notification;
   }
 }
 ```
 
+`@Subscription(typeFn?, options?)` hoặc `@Subscription('name', options?)`; `filter(payload, variables, context, info)` lọc iterator, `resolve(payload, args, context, info)` biến đổi payload.
+
 ## Guard và Interceptor
 
+`GraphQLHandler` thực thi GraphQL trực tiếp, không chạy `@UseGuards()` / interceptor của core trên resolver — hãy kiểm soát quyền trong resolver hoặc qua factory `context`. `@UseGuards`/`@CurrentUser` (nếu dùng) import từ core/common/auth, không phải `orbit-graphql`:
+
 ```typescript
+import { Resolver, Query, Context } from '@galaxy-stack/orbit-graphql';
+
 @Resolver(() => User)
-@UseGuards(GqlAuthGuard)
 export class UserResolver {
   @Query(() => User)
-  me(@CurrentUser() user: User) {
-    return user;
+  me(@Context() ctx: { request: Request; user?: User }) {
+    return ctx.user ?? null;
   }
 }
 ```
 
-## Directive schema
+## Schema Directive
+
+Các directive SDL như `@deprecated` biểu diễn qua tùy chọn `deprecationReason`/`description` của `@Field` (không có decorator `Directive` trong `orbit-graphql`; `Directive` federation nằm trong `orbit-graphql-federation`):
 
 ```typescript
-import { Directive, Field, ObjectType } from '@galaxy-stack/orbit-graphql';
+import { Field, ObjectType } from '@galaxy-stack/orbit-graphql';
 
 @ObjectType()
 export class User {
-  @Field()
-  @Directive('@deprecated(reason: "Sử dụng fullName thay thế")')
+  @Field({ deprecationReason: 'Sử dụng fullName thay thế' })
   name: string;
 
   @Field()
   fullName: string;
+}
+```
+
+## Enum
+
+```typescript
+import { registerEnumType, Field, ObjectType } from '@galaxy-stack/orbit-graphql';
+
+export enum UserRole {
+  ADMIN = 'ADMIN',
+  USER = 'USER',
+}
+
+registerEnumType(UserRole, { name: 'UserRole' });
+
+@ObjectType()
+export class Profile {
+  @Field(() => UserRole)
+  role: UserRole;
 }
 ```

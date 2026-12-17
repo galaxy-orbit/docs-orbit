@@ -4,34 +4,56 @@ Real-time updates via WebSocket subscriptions in Orbit GraphQL.
 
 ## Setup
 
+`GraphQLModule.forRoot` has no `subscriptions` option; the schema supports subscriptions and you attach a WebSocket server with `createSubscriptionServer`:
+
 ```typescript
-import { Module } from '@galaxy-stack/orbit-common';
+import { Module } from '@galaxy-stack/orbit-core';
 import { GraphQLModule } from '@galaxy-stack/orbit-graphql';
 
 @Module({
   imports: [
     GraphQLModule.forRoot({
-      autoSchemaFile: true,
-      subscriptions: {
-        'graphql-ws': true,
-      },
+      path: '/graphql',
+      resolvers: [NotificationsResolver],
     }),
   ],
 })
 export class AppModule {}
 ```
 
+## WebSocket server
+
+`createSubscriptionServer({ schema, context?, onConnect?, onDisconnect?, keepAlive? })` creates a `GraphQLWebSocketServer`; call `server.handleConnection(socket, request)` when a client connects (graphql-ws-style protocol: `connection_init`, `start`, `stop`, `connection_terminate`):
+
+```typescript
+import { createSubscriptionServer, GRAPHQL_SCHEMA } from '@galaxy-stack/orbit-graphql';
+
+const app = await OrbitFactory.create(AppModule);
+const schema = await app.getContainer().resolve(GRAPHQL_SCHEMA);
+const subscriptionServer = createSubscriptionServer({
+  schema,
+  context: async ({ request, socket }) => ({ request }),
+  onConnect: async (params) => ({ user: params?.user }),
+  keepAlive: 30000,
+});
+
+// In your Bun WebSocket handler:
+// subscriptionServer.handleConnection(ws, request);
+```
+
+`schema` can come from `app.getContainer().resolve(GRAPHQL_SCHEMA)` or from `GraphQLHandler.getSchema()`. Options: `schema` (required), `context({ request, socket })`, `onConnect(connectionParams)`, `onDisconnect(context)`, `keepAlive` (ms). `withFilter(asyncIteratorFn, filterFn)` is also exported to filter GraphQL-style iterators.
+
 ## Basic Subscription
 
 ```typescript
-import { Resolver, Subscription } from '@galaxy-stack/orbit-graphql';
-import { PubSub } from '@galaxy-stack/orbit-graphql';
+import { Resolver, Subscription, Args, PubSub } from '@galaxy-stack/orbit-graphql';
 
 const pubSub = new PubSub();
 
 @Resolver()
 export class NotificationsResolver {
-  @Subscription('messageAdded', {
+  @Subscription(() => Notification, {
+    name: 'messageAdded',
     resolve: (payload) => payload.messageAdded,
   })
   messageAdded() {
@@ -40,25 +62,32 @@ export class NotificationsResolver {
 }
 ```
 
+`@Subscription(() => Notification, { ... })` sets the field type from the type function; when no type function is passed, the field type defaults to `String` — always pass `() => Notification`.
+
 ## Publishing Events
 
 ```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+
 @Injectable()
 export class MessagesService {
+  constructor(private readonly pubSub: PubSub) {}
+
   async createMessage(data: CreateMessageDto) {
     const message = await this.messagesRepo.create(data);
-    
-    pubSub.publish('MESSAGE_ADDED', { messageAdded: message });
-    
+    await this.pubSub.publish('MESSAGE_ADDED', { messageAdded: message });
     return message;
   }
 }
 ```
 
+`PubSub.publish(triggerName, payload)` returns a Promise; `subscribe(triggerName, handler)` returns an id; `unsubscribe(id)`; `asyncIterator(triggers)`.
+
 ## Filtered Subscriptions
 
 ```typescript
-@Subscription('messageAdded', {
+@Subscription(() => Message, {
+  name: 'messageAdded',
   filter: (payload, variables) => {
     return payload.messageAdded.channelId === variables.channelId;
   },
@@ -68,19 +97,7 @@ messageAdded(@Args('channelId') channelId: string) {
 }
 ```
 
-## With Authentication
-
-```typescript
-@Subscription('privateMessage', {
-  filter: (payload, variables, context) => {
-    return payload.recipientId === context.user.id;
-  },
-})
-@UseGuards(WsAuthGuard)
-privateMessage(@Context() ctx: GraphQLContext) {
-  return pubSub.asyncIterator('PRIVATE_MESSAGE');
-}
-```
+`filter(payload, variables, context, info)` runs for each payload; `resolve(payload, args, context, info)` transforms the payload. `@UseGuards` does not run inside `GraphQLHandler` — authenticate in `context` / `onConnect` or in `filter` (using `context.user`).
 
 ## Client Connection
 
@@ -102,3 +119,5 @@ client.subscribe(
   },
 );
 ```
+
+`graphql-ws` is an optional client library, not an Orbit dependency.

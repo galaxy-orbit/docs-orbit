@@ -6,13 +6,13 @@ export default defineConfig({
       label: 'English',
       lang: 'en',
       title: 'Galaxy Orbit',
-      description: 'A NestJS-style framework optimized for the Bun runtime — 30+ modular packages, GraphQL, microservices, and first-class security.',
+      description: 'A NestJS-style framework optimized for the Bun runtime — 38 modular packages, GraphQL, microservices, and first-class security.',
     },
     vi: {
       label: 'Tiếng Việt',
       lang: 'vi',
       title: 'Galaxy Orbit',
-      description: 'Framework backend theo phong cách NestJS, tối ưu cho Bun runtime — hơn 30 package mô-đun, GraphQL, microservices và bảo mật toàn diện.',
+      description: 'Framework backend theo phong cách NestJS, tối ưu cho Bun runtime — 38 package mô-đun, GraphQL, microservices và bảo mật toàn diện.',
       link: '/vi/',
     }
   },
@@ -48,6 +48,8 @@ export default defineConfig({
             { text: 'Introduction', link: '/guide/introduction' },
             { text: 'Quick Start', link: '/guide/quick-start' },
             { text: 'Project Structure', link: '/guide/project-structure' },
+            { text: 'Architecture & Status', link: '/guide/architecture' },
+            { text: 'Benchmarks', link: '/guide/benchmark' },
           ],
         },
         {
@@ -148,6 +150,13 @@ export default defineConfig({
           ],
         },
         {
+          text: 'Tools',
+          items: [
+            { text: 'Dashboard (Devtools)', link: '/guide/dashboard' },
+            { text: 'MCP & Skills for AI Agents', link: '/guide/ai-agents-mcp' },
+          ],
+        },
+        {
           text: 'Migration',
           items: [
             { text: 'From NestJS', link: '/guide/migration' },
@@ -164,6 +173,8 @@ export default defineConfig({
             { text: '@galaxy-stack/orbit-config', link: '/packages/config' },
             { text: '@galaxy-stack/orbit-validation', link: '/packages/validation' },
             { text: '@galaxy-stack/orbit-platform-bun', link: '/packages/platform-bun' },
+            { text: '@galaxy-stack/orbit-mapped-types', link: '/packages/mapped-types' },
+            { text: '@galaxy-stack/orbit-cqrs', link: '/packages/cqrs' },
           ],
         },
         {
@@ -210,6 +221,7 @@ export default defineConfig({
           text: 'Observability',
           items: [
             { text: '@galaxy-stack/orbit-observability', link: '/packages/observability' },
+            { text: '@galaxy-stack/orbit-telemetry', link: '/packages/telemetry' },
             { text: '@galaxy-stack/orbit-logger', link: '/packages/logger' },
           ],
         },
@@ -223,6 +235,8 @@ export default defineConfig({
             { text: '@galaxy-stack/orbit-terminus', link: '/packages/terminus' },
             { text: '@galaxy-stack/orbit-swagger', link: '/packages/swagger' },
             { text: '@galaxy-stack/orbit-docs', link: '/packages/docs' },
+            { text: '@galaxy-stack/orbit-runtime', link: '/packages/runtime' },
+            { text: '@galaxy-stack/orbit-compression', link: '/packages/compression' },
             { text: '@galaxy-stack/orbit-devtools', link: '/packages/devtools' },
           ],
         },
@@ -274,6 +288,7 @@ export default defineConfig({
             { text: 'Giới thiệu', link: '/vi/guide/introduction' },
             { text: 'Bắt đầu nhanh', link: '/vi/guide/quick-start' },
             { text: 'Cấu trúc dự án', link: '/vi/guide/project-structure' },
+            { text: 'Kiến trúc & Trạng thái', link: '/vi/guide/architecture' },
             { text: 'Benchmark hiệu năng', link: '/vi/guide/benchmark' },
           ],
         },
@@ -398,6 +413,8 @@ export default defineConfig({
             { text: '@galaxy-stack/orbit-config', link: '/vi/packages/config' },
             { text: '@galaxy-stack/orbit-validation', link: '/vi/packages/validation' },
             { text: '@galaxy-stack/orbit-platform-bun', link: '/vi/packages/platform-bun' },
+            { text: '@galaxy-stack/orbit-mapped-types', link: '/vi/packages/mapped-types' },
+            { text: '@galaxy-stack/orbit-cqrs', link: '/vi/packages/cqrs' },
           ],
         },
         {
@@ -444,6 +461,7 @@ export default defineConfig({
           text: 'Khả năng quan sát',
           items: [
             { text: '@galaxy-stack/orbit-observability', link: '/vi/packages/observability' },
+            { text: '@galaxy-stack/orbit-telemetry', link: '/vi/packages/telemetry' },
             { text: '@galaxy-stack/orbit-logger', link: '/vi/packages/logger' },
           ],
         },
@@ -457,6 +475,8 @@ export default defineConfig({
             { text: '@galaxy-stack/orbit-terminus', link: '/vi/packages/terminus' },
             { text: '@galaxy-stack/orbit-swagger', link: '/vi/packages/swagger' },
             { text: '@galaxy-stack/orbit-docs', link: '/vi/packages/docs' },
+            { text: '@galaxy-stack/orbit-runtime', link: '/vi/packages/runtime' },
+            { text: '@galaxy-stack/orbit-compression', link: '/vi/packages/compression' },
             { text: '@galaxy-stack/orbit-devtools', link: '/vi/packages/devtools' },
           ],
         },

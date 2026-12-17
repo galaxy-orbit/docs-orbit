@@ -9,18 +9,31 @@ bun add @galaxy-stack/orbit-http-client
 ## Usage
 
 ```ts
-import { HttpClientModule, HttpClient, Module } from '@galaxy-stack/orbit-http-client';
+import { Module, Injectable } from '@galaxy-stack/orbit-core';
+import { HttpClientModule, HttpClient } from '@galaxy-stack/orbit-http-client';
 
 @Module({
   imports: [HttpClientModule.forRoot({ baseUrl: 'https://api.example.com', retries: 2, timeoutMs: 5000 })],
 })
 export class AppModule {}
 
-// anywhere with DI:
-constructor(private http: HttpClient) {}
+@Injectable()
+export class UsersClient {
+  constructor(private http: HttpClient) {}
 
-const res = await this.http.get<User[]>('/users', { query: { page: 1 } });
-await this.http.post('/users', { name: 'orbit' });
+  async list() {
+    const res = await this.http.get<User[]>('/users', { query: { page: 1 } });
+    return res.data;
+  }
+
+  async create(name: string) {
+    await this.http.post('/users', { name: 'orbit' });
+  }
+}
 ```
 
-Features: JSON serialization/parsing, query params, request/response interceptors, exponential-backoff retries (5xx + 429), timeout via AbortController, `throwOnError` toggle.
+Methods `get`, `post`, `put`, `patch`, `delete`, `request` all resolve to `HttpResponse<T> = { ok, status, headers: Headers, data: T, raw: Response }`. Non-2xx responses throw `HttpError` (with `status`, `response`, `data`) when `throwOnError` is enabled (default `true`).
+
+Features: JSON serialization/parsing, query params, request/response interceptors (`addRequestInterceptor`, `addResponseInterceptor` or via `requestInterceptors`/`responseInterceptors`), exponential-backoff retries (5xx + 429), timeout via AbortController, `throwOnError` toggle.
+
+`HttpClientModule.forRoot(options)` / `forRootAsync({ useFactory, inject? })` — options: `baseUrl`, `defaultHeaders`, `timeoutMs`, `retries`, `retryDelayMs`, `requestInterceptors`, `responseInterceptors`, `throwOnError`. Tokens: `HTTP_CLIENT`, `HTTP_CLIENT_OPTIONS`.

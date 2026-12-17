@@ -4,14 +4,14 @@ Orbit's Dependency Injection (DI) system manages the creation and lifecycle of y
 
 ## How It Works
 
-When you use the `@Injectable()` decorator, Orbit registers the class with the DI container. Constructor parameters are automatically resolved:
+When you use the `@Injectable()` decorator, Orbit registers the class with the DI container. Constructor parameters are automatically resolved via `design:paramtypes` (requires `experimentalDecorators` + `emitDecoratorMetadata`):
 
 ```typescript
 @Injectable()
 export class UserService {
   constructor(
     private databaseService: DatabaseService,
-    private loggerService: LoggerService
+    private loggerService: LoggerService,
   ) {}
 }
 ```
@@ -24,34 +24,28 @@ The container:
 
 ## Container Resolution Flow
 
-```
+```text
 container.resolve(UserController)
-        │
-        ▼
-┌─────────────────────┐
-│ Get constructor     │
-│ parameters          │
-└─────────┬───────────┘
-          │
-          ▼
-┌─────────────────────┐    ┌─────────────────────┐
-│ Resolve each        │───▶│ Resolve nested      │ (recursive)
-│ dependency          │    │ dependencies        │
-└─────────┬───────────┘    └─────────┬───────────┘
-          │                          │
-          ▼                          ▼
-┌──────────────────────────────────────────────────┐
-│        Create instance with resolved deps        │
-│                                                  │
-│  new UserController(userService, authService)    │
-└──────────────────────────────────────────────────┘
+        |
+        v
+  Read constructor params (design:paramtypes + @Inject overrides)
+        |
+        v
+  Resolve each dependency (recursive)
+        |
+        v
+  new UserController(userService, authService)  [cached per scope]
 ```
+
+`container.resolve(token)` (async) and `container.get(token)` (sync, returns an already-resolved instance or `undefined`) exist; `container.has(token)` checks registration; `container.getAllInstances()` resolves every provider. `container.runWithRequestScope(fn)` runs `fn` inside an `AsyncLocalStorage` request scope; `container.setRequestValue(REQUEST, request)` binds the current request there and `container.isInRequestScope()` reports whether a scope is active.
 
 ## Registration Methods
 
 ### Using @Injectable()
 
 ```typescript
+import { Injectable, Module } from '@galaxy-stack/orbit-core';
+
 @Injectable()
 export class UserService {}
 
@@ -68,11 +62,12 @@ export class UserModule {}
   providers: [
     { provide: UserService, useClass: UserService },
     { provide: 'API_KEY', useValue: 'secret-key' },
-    { 
-      provide: 'CONNECTION', 
+    {
+      provide: 'CONNECTION',
       useFactory: (config: ConfigService) => createConnection(config),
       inject: [ConfigService],
     },
+    { provide: 'ALIAS', useExisting: UserService },
   ],
 })
 export class AppModule {}
@@ -102,11 +97,24 @@ constructor(@Inject('DATABASE_URL') private dbUrl: string) {}
 ### Symbol Tokens
 
 ```typescript
+import { Inject } from '@galaxy-stack/orbit-core';
+
 const DATABASE = Symbol('DATABASE');
 
 { provide: DATABASE, useFactory: createDb }
 
 constructor(@Inject(DATABASE) private db: Database) {}
+```
+
+### Optional Dependencies
+
+```typescript
+import { Injectable, Optional } from '@galaxy-stack/orbit-core';
+
+@Injectable()
+export class UserService {
+  constructor(@Optional() private logger?: LoggerService) {}
+}
 ```
 
 ## Scopes
@@ -120,18 +128,22 @@ export class ConfigService {}
 
 - Created once when first requested
 - Same instance shared everywhere
-- Lives for application lifetime
+- Lives for the application lifetime
 
 ### Request
 
 ```typescript
+import { Injectable, Inject, Scope, REQUEST } from '@galaxy-stack/orbit-core';
+
 @Injectable({ scope: Scope.REQUEST })
-export class RequestLogger {}
+export class RequestLogger {
+  constructor(@Inject(REQUEST) private request: Request) {}
+}
 ```
 
-- New instance per HTTP request
-- Access request context
-- Garbage collected after request
+- Every HTTP request runs inside its own `AsyncLocalStorage` scope (`container.runWithRequestScope`), with the `REQUEST` token bound to the current Web `Request`
+- One instance per request scope; garbage collected with the scope
+- Outside a request scope, each `resolve()` creates a fresh instance; resolving the `REQUEST` token outside a request scope throws a descriptive error
 
 ### Transient
 
@@ -140,25 +152,29 @@ export class RequestLogger {}
 export class TemporaryService {}
 ```
 
-- New instance every injection
+- New instance on every resolution/injection (within a request scope it is recreated per resolution, not cached in the store)
 - Never shared
 - Useful for stateful services
 
 ## Scope Bubbling
 
-When a singleton depends on a request-scoped provider, the singleton becomes request-scoped:
+A `DEFAULT` provider or controller that depends (directly or transitively) on a `REQUEST` provider becomes request-scoped automatically — the container computes the effective scope from the provider's constructor dependencies (or factory `inject` list) and caches it:
 
 ```typescript
 @Injectable({ scope: Scope.REQUEST })
 export class RequestContext {}
 
-@Injectable() // Will be request-scoped due to dependency
+@Injectable() // effective scope: REQUEST because of its dependency
 export class UserService {
   constructor(private ctx: RequestContext) {}
 }
 ```
 
+The same bubbling applies to controllers: a controller whose constructor depends on a request-scoped provider is resolved per request and receives the request-bound instance.
+
 ## Async Providers
+
+`useFactory` supports async; the container awaits the factory before injecting:
 
 ```typescript
 {
@@ -171,14 +187,29 @@ export class UserService {
 }
 ```
 
+## Circular Dependencies
+
+`forwardRef()` is resolved by the module scanner for **module imports**. The container does **not** resolve `forwardRef(() => Service)` in constructor injectors — inject a forward reference as a provider dependency and it fails or produces the wrapper object. Circular provider dependencies are reported as `Circular dependency detected: A -> B -> A`. Break cycles with a factory provider, an `@Optional()` dependency, or a shared third service:
+
+```typescript
+import { forwardRef } from '@galaxy-stack/orbit-core';
+
+@Module({
+  imports: [forwardRef(() => PostModule)],
+})
+export class UserModule {}
+```
+
 ## Module Boundaries
 
-Providers are private by default. Use `exports` to share:
+In the current core, `ModuleScanner` registers providers of every module in **one shared container** — there is no module encapsulation, so a provider can be resolved across modules even without `exports`. `exports` is retained as public metadata (and used for global modules). Still list providers you intend to share in `exports` so the API stays NestJS-compatible:
 
 ```typescript
 @Module({
   providers: [UserService],
-  exports: [UserService], // Now available to importing modules
+  exports: [UserService],
 })
 export class UserModule {}
 ```
+
+See [Modules](/guide/modules) and [Providers](/guide/providers).

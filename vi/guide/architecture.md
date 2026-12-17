@@ -1,0 +1,154 @@
+# Kiến trúc & Trạng thái
+
+Trang này mô tả cách Orbit được ghép nối hiện nay: bố cục repository, các tầng package, runtime hỗ trợ và những giới hạn đã biết (cố ý hoặc còn trong roadmap).
+
+## Repository
+
+Orbit là monorepo-of-repos: `galaxy-orbit/packages` là workspace phát triển riêng tư, còn mỗi package công khai được phát hành từ repository công khai riêng (`galaxy-orbit/orbit-<name>`). Xem [Phát hành & xuất bản](#phat-hanh-xuat-ban) để biết cách cắt một bản phát hành.
+
+| Repository | Nội dung |
+|---|---|
+| `galaxy-orbit/packages` (riêng tư) | Monorepo phát triển: 38 package công khai `@galaxy-stack/orbit-*` + 2 package workspace riêng tư (`@galaxy-stack/orbit-docs`, `orbit-vscode`), cùng app dashboard React (`apps/dashboard`) và bộ benchmark (`benchmarks/`). Chỉ chạy CI (`ci.yml`) — không có publish workflow |
+| `galaxy-orbit/orbit-<name>` (công khai, một repo mỗi package) | Nguồn phát hành riêng cho từng package công khai (vd. `orbit-core`, `orbit-cache`, `orbit-graphql`); `.github/workflows/publish.yml` xuất bản lên npm qua OIDC trusted publishing |
+| `orbit-cli/` | `@galaxy-stack/orbit-cli` — CLI chỉ chạy Bun (`orbit`): `new`, `generate`, `dev`, `build`, `test`, `migrate`, `info`; phát hành từ `galaxy-orbit/orbit-cli` |
+| `orbit-mcp/` | `@galaxy-stack/orbit-mcp` — MCP server stdio (giao thức `2025-03-26`), không phụ thuộc runtime, chạy Bun hoặc Node ≥ 18; kèm `skills/orbit-framework/SKILL.md`; phát hành từ `galaxy-orbit/orbit-mcp` |
+| `docs-orbit/` | Trang tài liệu VitePress này (tiếng Anh + tiếng Việt); tự động deploy lên Vercel mỗi khi push `main` |
+
+## Hỗ trợ runtime
+
+| Runtime | Hỗ trợ |
+|---|---|
+| Bun | Runtime chính — phát triển và kiểm thử trên Bun 1.4.x; mọi package nhắm tới Bun |
+| Node.js | Chỉ MCP server và các package tiện ích thuần được kiểm thử dưới Node ≥ 18; framework, CLI và dự án tạo mới đều nhắm tới Bun |
+
+Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDecoratorMetadata` khi type-check hoặc compile bằng `tsc`; Bun chạy trực tiếp code mà không cần bước build riêng.
+
+## Các tầng package
+
+### Core
+
+| Package | Phiên bản | Vai trò |
+|---|---|---|
+| `@galaxy-stack/orbit-core` | 0.3.0 | Factory ứng dụng (`OrbitFactory`/`BunFactory`), container DI, module compiler, router, execution pipeline, decorator HTTP, tiện ích resilience/cluster |
+| `@galaxy-stack/orbit-common` | 0.2.0 | Decorator dùng chung, ngoại lệ, pipe, hợp đồng thực thi, helper secure header (core re-export) |
+| `@galaxy-stack/orbit-config` | 0.1.11 | `ConfigModule`/`ConfigService`, nạp .env, profile, namespace, xác thực Zod |
+| `@galaxy-stack/orbit-validation` | 0.1.12 | Pipe xác thực Zod và decorator transform |
+| `@galaxy-stack/orbit-platform-bun` | 0.1.12 | `BunAdapter` — adapter `Bun.serve` mức thấp |
+| `@galaxy-stack/orbit-mapped-types` | 0.1.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` với kế thừa metadata/initializer |
+| `@galaxy-stack/orbit-cqrs` | 0.1.0 | Command/Query/Event bus, `EventPublisher`, `AggregateRoot` (async/await, không RxJS) |
+
+### Dữ liệu & nhắn tin
+
+| Package | Phiên bản | Vai trò |
+|---|---|---|
+| `@galaxy-stack/orbit-database` | 0.1.11 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, entity Drizzle, transaction |
+| `@galaxy-stack/orbit-cache` | 0.1.11 | Cache bộ nhớ/Redis, `CacheInterceptor`, decorator kiểu `@Cacheable` |
+| `@galaxy-stack/orbit-event-bus` | 0.7.2 | Event bus trong tiến trình (`EventBusModule`, `@OnEvent`) |
+| `@galaxy-stack/orbit-queue` | 0.9.2 | Job queue (driver bộ nhớ/Redis) |
+| `@galaxy-stack/orbit-sse` | 0.6.2 | Hỗ trợ Server-Sent Events |
+| `@galaxy-stack/orbit-http-client` | 0.5.2 | HTTP client có kiểu |
+| `@galaxy-stack/orbit-i18n` | 0.6.2 | Quốc tế hóa |
+| `@galaxy-stack/orbit-file-storage` | 0.6.2 | Driver lưu trữ file (local/S3-style) |
+
+### Microservices
+
+| Package | Phiên bản | Transport |
+|---|---|---|
+| `@galaxy-stack/orbit-microservices` | 0.1.11 | Lớp cơ sở (`MicroserviceFactory`, `Server`, `ClientProxy`, decorator, client registry) |
+| `@galaxy-stack/orbit-microservices-tcp` | 0.1.10 | JSON phân tách dòng trên TCP gốc của Bun |
+| `@galaxy-stack/orbit-microservices-redis` | 0.1.10 | RESP + Pub/Sub |
+| `@galaxy-stack/orbit-microservices-nats` | 0.1.10 | Giao thức NATS, queue group, wildcard |
+| `@galaxy-stack/orbit-microservices-rmq` | 0.1.10 | AMQP 0-9-1 |
+| `@galaxy-stack/orbit-microservices-kafka` | 0.1.10 | Giao thức nhị phân Kafka, consumer group |
+| `@galaxy-stack/orbit-microservices-grpc` | 0.1.10 | HTTP/2 + đóng khung gRPC |
+
+### GraphQL & WebSocket
+
+| Package | Phiên bản | Vai trò |
+|---|---|---|
+| `@galaxy-stack/orbit-graphql` | 0.1.16 | Schema builder code-first, `GraphQLHandler`, DataLoader, subscription, giới hạn bảo mật |
+| `@galaxy-stack/orbit-graphql-federation` | 0.1.13 | Helper subgraph Federation v2 |
+| `@galaxy-stack/orbit-websockets` | 0.1.11 | Gateway, `@SubscribeMessage`, `BunWebSocketAdapter`, `WebSocketsModule` |
+
+### Bảo mật
+
+| Package | Phiên bản | Vai trò |
+|---|---|---|
+| `@galaxy-stack/orbit-auth` | 0.1.11 | JWT qua `jose`, `JwtAuthGuard`, `CurrentUser`, băm mật khẩu bằng `Bun.password` |
+| `@galaxy-stack/orbit-security` | 0.1.11 | CSRF, pipe làm sạch, API key, helper crypto, nền tảng rate limit |
+| `@galaxy-stack/orbit-throttler` | 0.1.11 | `ThrottlerModule`, `ThrottlerGuard`, `@Throttle`, `@SkipThrottle`, storage Redis |
+
+### Khả năng quan sát
+
+| Package | Phiên bản | Vai trò |
+|---|---|---|
+| `@galaxy-stack/orbit-logger` | 0.6.2 | `LoggerModule`/`LoggerService`, transport, formatter, log buffer, middleware log request |
+| `@galaxy-stack/orbit-observability` | 0.1.11 | `Tracer`, `MetricsRegistry`, `Logger` gắn correlation |
+| `@galaxy-stack/orbit-telemetry` | 0.1.12 | Thu thập/báo cáo telemetry |
+| `@galaxy-stack/orbit-terminus` | 0.1.11 | Health check (indicator bộ nhớ, HTTP, database) |
+
+### Công cụ & DX
+
+| Package | Phiên bản | Vai trò |
+|---|---|---|
+| `@galaxy-stack/orbit-schedule` | 0.1.11 | `@Cron`, `@Interval`, `@Timeout`, `SchedulerService` |
+| `@galaxy-stack/orbit-swagger` | 0.1.12 | Document builder OpenAPI, Swagger UI, decorator |
+| `@galaxy-stack/orbit-docs` (riêng tư) | 0.1.0 | API playground và SDK TypeScript generator |
+| `@galaxy-stack/orbit-devtools` | 0.9.2 | `DevtoolsDashboard` + format lỗi/lỗi có kiểu |
+| `@galaxy-stack/orbit-runtime` | 0.1.11 | Tối ưu runtime Bun |
+| `@galaxy-stack/orbit-compression` | 0.1.0 | Middleware nén phản hồi HTTP (br/gzip/deflate qua `node:zlib`, thương lượng `Accept-Encoding`) |
+| `@galaxy-stack/orbit-testing` | 0.1.10 | `Test`, helper E2E, snapshot, contract, load test |
+| `orbit-vscode` (riêng tư) | 0.1.0 | Snippet, autocomplete, chẩn đoán cho VS Code |
+
+### Repository riêng
+
+| Package | Phiên bản | Ghi chú |
+|---|---|---|
+| `@galaxy-stack/orbit-cli` | 0.1.14 | CLI chỉ chạy Bun; xem [Orbit CLI](/vi/ecosystem/cli) |
+| `@galaxy-stack/orbit-mcp` | 0.4.2 | MCP server stdio + skill; xem [MCP](/vi/packages/mcp) |
+
+## Phát hành & xuất bản
+
+Một bản phát hành bắt đầu trong monorepo và kết thúc ở repository riêng của từng package — monorepo là workspace phát triển và chỉ chạy CI.
+
+1. **Mô tả thay đổi** bằng changeset trong `packages/`: `bun run changeset` tạo `.changeset/*.md`; commit file đó.
+2. **Tăng phiên bản monorepo** bằng `bunx changeset version` (bump version, cập nhật dải phụ thuộc nội bộ và `CHANGELOG.md` của từng package), rồi commit.
+3. **Đồng bộ từng package đã đổi sang repository riêng**: `bash scripts/sync-repo.sh <thư-mục-package> push` (vd. `sync-repo.sh common push`, rồi `sync-repo.sh core push`, rồi các package phụ thuộc). Script clone hoặc copy `galaxy-orbit/orbit-<name>`, ghi đè nội dung package từ monorepo (giữ `.github/`, `.changeset/` và `CHANGELOG.md` của repo riêng), copy `scripts/build-types.sh` và `tsconfig.base.json` không có `paths`, sửa metadata `repository` trong `package.json` trỏ về repo riêng (bắt buộc cho npm provenance), commit `sync: <pkg>@<version> from orbit monorepo` rồi push `main`.
+4. **Repository riêng tự xuất bản**: `.github/workflows/publish.yml` của repo đó chạy khi push `main` (hoặc `workflow_dispatch`), build JS + declaration, chạy `bunx changeset version` (bình thường là no-op vì version đã được bump trong monorepo), kiểm tra package có tồn tại trên npm không, rồi xuất bản bằng `bunx changeset publish` qua npm **OIDC trusted publishing** (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — không cần `NPM_TOKEN`. Hãy xuất bản theo thứ tự phụ thuộc (`common`, rồi `core`, rồi các package phụ thuộc). `sync-repo.sh` tạo lại `publish.yml`/`ci.yml` cho từng repo riêng để workflow luôn cập nhật.
+
+Lưu ý:
+
+- **Monorepo không có publish workflow.** `galaxy-orbit/packages` là repo riêng tư nên OIDC trusted publishing không thể xác thực từ đó; workflow duy nhất là `ci.yml` (typecheck, build, unit test + coverage, e2e). `publish.yml` nằm ở từng repository riêng.
+- **Tên package hoàn toàn mới** (vd. `orbit-compression`, `orbit-cqrs`, `orbit-mapped-types`) chưa có đăng ký trusted publisher: `publish.yml` của repo riêng phát hiện `npm view <pkg> version` thất bại và bỏ qua bước publish kèm cảnh báo. Hãy bootstrap bản đầu một lần thủ công (tạo repo riêng và publish bằng thông tin đăng nhập npm, hoặc `npm stage publish` + maintainer duyệt), sau đó đăng ký repo/workflow làm trusted publisher trên npmjs.com. Các bản sau dùng luồng OIDC ở trên.
+- **`orbit-cli` và `orbit-mcp`** là repository riêng với `publish.yml` theo changeset (cũng OIDC trusted publishing); chúng chạy `bunx changeset version`, commit bump trở lại `main`, rồi xuất bản — `orbit-mcp` còn build lại bundle `.mcpb` trước khi xuất bản.
+- **Trang tài liệu này** (`galaxy-orbit/docs-orbit`) tự động deploy lên Vercel mỗi khi push `main`; xem [Deploy docs lên Vercel](/vi/deploy-to-vercel).
+
+## Vòng đời request (hiện tại)
+
+1. **Middleware** — CORS (từ tùy chọn `OrbitFactory.create`), rồi middleware `NestModule.configure()`, rồi middleware `app.use()`. Đường dẫn middleware module được chuẩn hóa bắt đầu bằng `/`; `forRoutes(ControllerClass)` mở rộng thành route của controller.
+2. **Request scope** — mọi request chạy trong `container.runWithRequestScope(...)` (`AsyncLocalStorage`); `REQUEST` gắn với Web `Request` hiện tại.
+3. **Guard** — toàn cục (provider `APP_GUARD` từ mọi module trước, rồi `useGlobalGuards`) → controller → method. Guard đầu tiên trả/ném `false` sẽ chặn.
+4. **Interceptor** — toàn cục → controller → method; ngoài cùng chạy trước, handler trong cùng. Dựa trên Promise: `intercept(context, next)`.
+5. **Pipe** — toàn cục → controller → method → inline theo tham số; mỗi pipe chạy `transform(value, metadata)`. Pipe xác thực dùng `options.schema` hoặc `metadata.metatype.schema` (router đã điền `metatype` từ `design:paramtypes`, nên lớp DTO có `static schema` xác thực được).
+6. **Handler** — decorator route/tham số được resolve; `@HttpCode`, `@Header`, `@Redirect`, `@Render` được áp dụng; `@Res()` gom vào `OrbitResponse` (trả `Response` sẽ thắng; trả `undefined` gửi response đã gom hoặc 204). Một `OrbitResponse` được tạo cho **mọi** request và expose cho guard/interceptor/filter qua `context.getResponse()`; header đặt ở đó (vd. header rate-limit) được gộp vào response cuối, kể cả response lỗi.
+7. **Exception filter** — khi guard/pipe/interceptor/handler ném lỗi: toàn cục → controller → method; `@Catch(...types)` khớp bằng `instanceof` (`@Catch()` rỗng = bắt mọi); filter đầu tiên trả giá trị/`Response` sẽ thắng; nếu không, response lỗi mặc định được gửi.
+
+## Giới hạn đã biết
+
+Phần lớn được ghi trong ROADMAP của repo packages (`packages/ROADMAP.md`, mục "Known limitations"); số còn lại là lựa chọn thiết kế đã ghi rõ, không phải lỗi tài liệu:
+
+- **Chưa có đóng gói module sâu** — provider của mọi module nằm chung một container phẳng, nên provider nào cũng resolvable từ mọi nơi; `imports`/`exports` là metadata (dùng cho global module và đồ thị devtools). Re-export cả module trong `exports` chưa được hỗ trợ.
+- **Versioning API độc lập** — `VersioningManager`, `versioningManager`, `@Version()`, `VERSION_NEUTRAL` và `VERSION_METADATA` có sẵn, nhưng chưa có `app.enableVersioning()` và router chưa tự tách/khớp version. Hãy nối trong middleware/guard nếu cần.
+- **Chưa có CQRS saga** — `@galaxy-stack/orbit-cqrs` có bus, event publisher, aggregate root nhưng chưa có `@Saga()`; hãy ghép event handler hoặc dùng package queue.
+- **Nén HTTP là tùy chọn và nén toàn bộ body** — core không bật mặc định; hãy thêm `createCompressionMiddleware()` từ `@galaxy-stack/orbit-compression` bằng `app.use()` (br/gzip/deflate, threshold, Vary). Middleware đệm phản hồi trước khi nén nên không có nén streaming cho phản hồi rất lớn (dùng `CompressionStream` trong middleware tùy chỉnh); xem [Nén](/vi/packages/compression).
+- **`forwardRef()` chỉ cho imports của module** — phụ thuộc vòng tròn giữa provider trong constructor báo `Circular dependency detected: A -> B -> A`.
+- **Pipe inline theo tham số cần tên trường trước** — decorator tham số nhận `(data?, ...pipes)`, nên viết `@Body('field', pipe)` hoặc dùng `@UsePipes(...)` thay vì `@Body(pipe)`.
+- **Không phải mọi gạch đầu dòng trong README đều đã nối đầy đủ** — ví dụ `@UseGuards` của GraphQL không chạy trong `GraphQLHandler`; hãy xác thực trong context/`onConnect` hoặc filter.
+- **Throttler chỉ một mức giới hạn** — throttler có tên/nhiều mức (`throttlers: [...]`), tùy chọn `keyGenerator` cho `@Throttle` và `limit`/`ttl` dạng hàm chưa được cài; hãy dùng một `{ limit, ttl }` toàn module kèm override theo route bằng `@Throttle`, thêm `getTracker`/`skipIf`, hoặc kế thừa `ThrottlerGuard`.
+- **Key tĩnh của cache được scope theo URL** — `@CacheKey('product')` trên `GET /products/:id` lưu dưới `product:GET:/products/1` (method + path + query); hàm key dùng nguyên văn. Context không có Web `Request` trong `getArgs()` giữ hậu tố hash args cũ. Khi nâng cấp từ bản cache cũ, các entry ghi dưới dạng hash cũ (`base:<hash>`) sẽ không được tra theo URL-scoped đọc tới — hãy xoá hoặc invalidate một lần sau khi nâng cấp. Xem [Bộ nhớ đệm](/vi/guide/caching) để biết chi tiết.
+- **Test database/Redis live chưa nằm trong bộ mặc định** — unit test dùng SQLite trong bộ nhớ, fake socket RESP và kiểm tra giao thức lệnh của cache/throttler Redis; Redis cache/throttler storage thật và driver Postgres/MySQL/MongoDB chưa được chạy trong bộ test mặc định.
+
+## Đọc tiếp
+
+- [Bắt đầu nhanh](/vi/guide/quick-start) · [Cấu trúc dự án](/vi/guide/project-structure) · [Di chuyển từ NestJS](/vi/guide/migration)
+- [Benchmark](/vi/guide/benchmark) · [Dashboard](/vi/guide/dashboard) · [MCP & AI agent](/vi/guide/ai-agents-mcp)

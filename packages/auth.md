@@ -16,19 +16,32 @@ import { AuthModule } from '@galaxy-stack/orbit-auth';
 
 @Module({
   imports: [
-    AuthModule.register({
-      secret: process.env.JWT_SECRET,
-      expiresIn: '7d',
-      algorithm: 'HS256',
+    AuthModule.forRoot({
+      jwt: {
+        secret: process.env.JWT_SECRET,
+        signOptions: { algorithm: 'HS256', expiresIn: '7d' },
+        verifyOptions: { issuer: 'my-app' },
+      },
+      password: { algorithm: 'argon2id' },
+      guard: {
+        // optional: custom token extraction / user lookup
+        // extractToken: (req) => req.headers.get('x-api-key'),
+        // validateUser: async (payload) => usersService.findById(payload.sub),
+      },
+      isGlobal: true, // default true
     }),
   ],
 })
 export class AppModule {}
 ```
 
+`AuthModule.forRoot(options?)` (and `forRootAsync({ imports?, useFactory, inject?, isGlobal? })`) provides and exports `JwtService`, `PasswordService`, `AuthGuard` and `JwtAuthGuard`. `JwtModule.register(options)` / `registerAsync(...)` are also available for JWT-only modules.
+
+`AuthModuleOptions`: `{ jwt?: JwtModuleOptions, password?: PasswordHashOptions, guard?: Omit<AuthGuardOptions, 'jwtService'>, isGlobal? }`. `JwtModuleOptions`: `{ secret?, publicKey?, privateKey?, signOptions?, verifyOptions? }`; `signOptions` accepts `algorithm`, `expiresIn`, `issuer`, `audience`, `subject`, `jwtid`, `notBefore`; `verifyOptions` accepts `algorithms`, `issuer`, `audience`, `subject`, `clockTolerance`, `maxTokenAge`. The `jose` package is required at runtime for signing/verifying.
+
 ## Password Hashing
 
-Uses Bun's native Argon2 implementation:
+`PasswordService` hashes with Bun's native password API (`Bun.password`, bcrypt by default; Argon2 when available):
 
 ```typescript
 import { Injectable } from '@galaxy-stack/orbit-core';
@@ -49,15 +62,7 @@ export class UserService {
 }
 ```
 
-### Hash Options
-
-```typescript
-await passwordService.hash(password, {
-  algorithm: 'argon2id',  // 'argon2id' | 'argon2i' | 'argon2d'
-  memoryCost: 65536,      // 64 MB
-  timeCost: 3,            // iterations
-});
-```
+`PasswordHashOptions`: `{ algorithm?: 'bcrypt' | 'argon2id' | 'argon2d' | 'argon2i', memoryCost?, timeCost? }`. `hash(password, options?)` and `verify(password, hash)` both return Promises; `needsRehash(hash, options?)` reports whether an existing hash uses outdated parameters.
 
 ## JWT Service
 
@@ -71,7 +76,6 @@ export class AuthService {
 
   async login(user: User) {
     const payload = { sub: user.id, email: user.email };
-    
     return {
       accessToken: await this.jwtService.sign(payload),
       expiresIn: '7d',
@@ -91,6 +95,8 @@ export class AuthService {
   }
 }
 ```
+
+`JwtService` methods: `sign(payload, options?)`, `verify<T>(token, options?)`, `decode<T>(token)`, `signAsync(payload, options?)`, `verifyAsync<T>(token, options?)` — all async (return Promises; `decode` returns `T | null`).
 
 ### Sign Options
 
@@ -114,40 +120,54 @@ await jwtService.verify(token, {
 });
 ```
 
-## Auth Guard
+## JwtAuthGuard
+
+Use the built-in guard (registered by `AuthModule.forRoot`):
 
 ```typescript
-import { Injectable, CanActivate, ExecutionContext } from '@galaxy-stack/orbit-core';
-import { JwtService } from '@galaxy-stack/orbit-auth';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, CurrentUser, Roles, Public, type JwtPayload } from '@galaxy-stack/orbit-auth';
 
-@Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(private jwtService: JwtService) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractToken(request);
-
-    if (!token) {
-      throw new UnauthorizedException('No token provided');
-    }
-
-    try {
-      const payload = await this.jwtService.verify(token);
-      request.user = payload;
-      return true;
-    } catch (error) {
-      throw new UnauthorizedException('Invalid token');
-    }
+@Controller('profile')
+@UseGuards(JwtAuthGuard)
+export class ProfileController {
+  @Get()
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
   }
 
-  private extractToken(request: Request): string | null {
-    const auth = request.headers.get('authorization');
-    if (!auth?.startsWith('Bearer ')) return null;
-    return auth.slice(7);
+  @Get('email')
+  email(@CurrentUser('email') email: string) {
+    return { email };
+  }
+
+  @Public()
+  @Get('health')
+  health() {
+    return { ok: true };
+  }
+
+  @Roles('admin')
+  @Get('admin')
+  adminOnly() {
+    return { secret: true };
   }
 }
 ```
+
+`JwtAuthGuard` reads the `Authorization: Bearer <token>` header from the request (Web `Request` or plain mock objects), verifies it with `JwtService`, attaches the payload to `request.user`, and enforces `@Public()` / `@Roles(...)`. Rejections throw `UnauthorizedException` (401) or `ForbiddenException` (403).
+
+Standalone construction is supported too:
+
+```typescript
+import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
+
+const guard = new JwtAuthGuard({ secret: process.env.JWT_SECRET });
+// or: new JwtAuthGuard(jwtService)
+// or: new JwtAuthGuard({ jwtService, extractToken, validateUser })
+```
+
+`JwtAuthGuardOptions`: `{ jwtService?, secret?, publicKey?, privateKey?, signOptions?, verifyOptions?, extractToken?, validateUser? }`. `AuthGuard` is the underlying class (`new AuthGuard({ jwtService, extractToken?, validateUser? })`); `JwtAuthGuard` accepts `JwtAuthGuardOptions | JwtService`.
 
 ## Refresh Tokens
 
@@ -184,21 +204,17 @@ export class AuthService {
 
 ## Decorators
 
+`CurrentUser` is a param decorator backed by `createParamDecorator`; pass a property name to pluck a field: `@CurrentUser('id')`. `Public()` and `Roles(...roles)` can be applied at class or method level.
+
 ```typescript
-import { createParamDecorator, ExecutionContext } from '@galaxy-stack/orbit-core';
+import { CurrentUser, Public, Roles } from '@galaxy-stack/orbit-auth';
 
-export const CurrentUser = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    return request.user;
-  },
-);
-
-// Usage
-@Get('profile')
-@UseGuards(JwtAuthGuard)
-getProfile(@CurrentUser() user: JwtPayload) {
-  return user;
+@Controller('users')
+export class UsersController {
+  @Get('me')
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
+  }
 }
 ```
 
@@ -207,10 +223,23 @@ getProfile(@CurrentUser() user: JwtPayload) {
 ```typescript
 export {
   AuthModule,
+  JwtModule,
   JwtService,
   PasswordService,
-  JwtPayload,
-  JwtSignOptions,
-  JwtVerifyOptions,
+  AuthGuard,
+  JwtAuthGuard,
+  CurrentUser,
+  Public,
+  Roles,
+  UnauthorizedException,
+  ForbiddenException,
+  AUTH_GUARD,
+  AUTH_MODULE_OPTIONS,
+  JWT_SERVICE,
+  JWT_OPTIONS,
+  PASSWORD_SERVICE,
+  CURRENT_USER_METADATA,
+  PUBLIC_METADATA,
+  ROLES_METADATA,
 };
 ```

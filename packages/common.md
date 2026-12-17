@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-common
 
-Shared decorators, pipes, guards, and exceptions for Orbit applications.
+Shared decorators, pipes, exceptions, execution contracts and security helpers for Orbit applications. `@galaxy-stack/orbit-core` re-exports most of these so apps can import from either package.
 
 ## Installation
 
@@ -16,6 +16,8 @@ import {
   UnauthorizedException,
   ForbiddenException,
   NotFoundException,
+  MethodNotAllowedException,
+  NotAcceptableException,
   ConflictException,
   GoneException,
   PayloadTooLargeException,
@@ -26,6 +28,7 @@ import {
   BadGatewayException,
   ServiceUnavailableException,
   GatewayTimeoutException,
+  HttpException,
 } from '@galaxy-stack/orbit-common';
 
 throw new NotFoundException('User not found');
@@ -33,63 +36,34 @@ throw new BadRequestException('Invalid input');
 throw new UnauthorizedException();
 ```
 
+All extend `HttpException` (status code + JSON body); `HttpException` itself is re-exported from core too.
+
 ## Built-in Pipes
 
-### ParseIntPipe
+`ParseIntPipe`, `ParseFloatPipe`, `ParseBoolPipe`, `ParseArrayPipe`, `ParseEnumPipe`, `ParseUUIDPipe`, `DefaultValuePipe`, `TrimPipe`, `ValidationPipe`, `ZodValidationPipe`.
 
 ```typescript
 @Get(':id')
 findOne(@Param('id', ParseIntPipe) id: number) {
-  return { id }; // id is guaranteed to be number
+  return { id }; // number
 }
-```
 
-### ParseBoolPipe
-
-```typescript
-@Get()
-findAll(@Query('active', ParseBoolPipe) active: boolean) {
-  return { active };
-}
-```
-
-### ParseFloatPipe
-
-```typescript
-@Get()
-findByPrice(@Query('price', ParseFloatPipe) price: number) {
-  return { price };
-}
-```
-
-### ParseArrayPipe
-
-```typescript
-@Get()
-findByIds(@Query('ids', ParseArrayPipe) ids: string[]) {
-  return { ids };
-}
-```
-
-### DefaultValuePipe
-
-```typescript
 @Get()
 findAll(
-  @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number
+  @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+  @Query('active', ParseBoolPipe) active: boolean,
+  @Query('ids', ParseArrayPipe) ids: string[],
 ) {
-  return { page };
+  return { page, active, ids };
 }
-```
 
-### TrimPipe
-
-```typescript
 @Post()
 create(@Body('name', TrimPipe) name: string) {
-  return { name: name.trim() };
+  return { name };
 }
 ```
+
+Parameter decorators take `(data?, ...pipes)`; pass a field name (or `undefined`) before inline pipes. To validate a whole body use `@UsePipes(new ZodValidationPipe(schema, 'body'))` (see [Validation](/guide/validation)).
 
 ## File Upload
 
@@ -103,44 +77,49 @@ upload(@UploadedFile() file: File) {
 }
 ```
 
-## Utility Decorators
+## Decorators Re-exported by Core
 
-### SetMetadata
+- `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, `Head`, `All`, `HttpCode`, `Header`, `Redirect`, `Render`
+- `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `SetMetadata`, `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`
+- `Param`, `Query`, `Body`, `Headers`, `Req`, `Request`, `Res`, `Response`, `Ip`, `Session`, `HostParam`, `UploadedFile`, `UploadedFiles`, `createParamDecorator`, `getParamMetadata`, `getRouteParamMetadata`
+- `Transform`, `Trim`, `ToInt`, `ToFloat`, `ToNumber`, `ToBoolean`, `ToDate`, `ToLowerCase`, `ToUpperCase`, `ToArray`, `DefaultValue`, `applyTransforms`
+- `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL`
+- Tokens: `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `APP_ENHANCER_TOKENS`, `CACHE_MANAGER`, `REQUEST`
+
+`SetMetadata` + `Reflector` example:
 
 ```typescript
-import { SetMetadata } from '@galaxy-stack/orbit-common';
+import { SetMetadata, Reflector, type CanActivate, type ExecutionContext, Injectable } from '@galaxy-stack/orbit-common';
 
 export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
+
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(private reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext) {
+    const roles = this.reflector.get<string[]>('roles', context.getHandler());
+    // check roles against the current user...
+  }
+}
 
 @Get()
 @Roles('admin', 'moderator')
 adminOnly() {}
 ```
 
-### Reflector
-
-```typescript
-import { Reflector } from '@galaxy-stack/orbit-common';
-
-@Injectable()
-class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) {}
-
-  canActivate(context: ExecutionContext) {
-    const roles = this.reflector.get<string[]>('roles', context.getHandler());
-    // Check roles...
-  }
-}
-```
-
-## Execution Context
+## Execution Contracts
 
 ```typescript
 interface ExecutionContext {
   switchToHttp(): HttpArgumentsHost;
+  switchToRpc(): RpcArgumentsHost;
+  switchToWs(): WsArgumentsHost;
+  getArgs<T extends any[] = any[]>(): T;
+  getType<T extends string = string>(): T;
   getHandler(): Function;
   getClass(): Function;
-  getType(): string;
+  getNext?(): Function;
 }
 
 interface HttpArgumentsHost {
@@ -148,11 +127,7 @@ interface HttpArgumentsHost {
   getResponse<T = Response>(): T;
   getNext(): Function;
 }
-```
 
-## Argument Metadata
-
-```typescript
 interface ArgumentMetadata {
   type: 'body' | 'query' | 'param' | 'custom';
   metatype?: Type<unknown>;
@@ -160,52 +135,57 @@ interface ArgumentMetadata {
 }
 ```
 
-## All Exports
+`OrbitInterceptor<T, R>` (aliases `NestInterceptor`, `GalaxyInterceptor`) is Promise-based:
+
+```typescript
+interface OrbitInterceptor<T = any, R = any> {
+  intercept(context: ExecutionContext, next: CallHandler<T>): Promise<R> | R;
+}
+```
+
+## Security Helpers
+
+- `buildSecureHeaders(options?)`, `applySecureHeaderRecord(response, record)`, `withSecureHeaders(handler, options?)` — helmet-style headers (enabled by default in `OrbitFactory.create` unless `security: false`)
+- `SecureHeaderOptions` — customize individual headers
+
+## Exports
 
 ```typescript
 // Exceptions
 export {
-  HttpException,
-  BadRequestException,
-  UnauthorizedException,
-  ForbiddenException,
-  NotFoundException,
-  ConflictException,
-  InternalServerErrorException,
-  // ... more
+  HttpException, BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException,
+  MethodNotAllowedException, NotAcceptableException, ConflictException, GoneException,
+  PayloadTooLargeException, UnsupportedMediaTypeException, UnprocessableEntityException,
+  InternalServerErrorException, NotImplementedException, BadGatewayException,
+  ServiceUnavailableException, GatewayTimeoutException,
 };
 
 // Pipes
 export {
-  ParseIntPipe,
-  ParseBoolPipe,
-  ParseFloatPipe,
-  ParseArrayPipe,
-  DefaultValuePipe,
-  TrimPipe,
-  ValidationPipe,
+  ParseIntPipe, ParseFloatPipe, ParseBoolPipe, ParseArrayPipe, ParseEnumPipe, ParseUUIDPipe,
+  DefaultValuePipe, TrimPipe, ValidationPipe, ZodValidationPipe, createZodDto,
 };
 
-// Decorators
+// Execution contracts
 export {
-  SetMetadata,
-  UseGuards,
-  UsePipes,
-  UseInterceptors,
-  UseFilters,
+  ExecutionContext, ArgumentsHost, HttpArgumentsHost, RpcArgumentsHost, WsArgumentsHost,
+  ArgumentMetadata, CanActivate, OrbitInterceptor, NestInterceptor, PipeTransform, ExceptionFilter, CallHandler,
 };
 
-// Utilities
-export { Reflector };
-
-// Interfaces
+// Module / middleware contracts
 export {
-  ExecutionContext,
-  ArgumentsHost,
-  ArgumentMetadata,
-  CanActivate,
-  PipeTransform,
-  NestInterceptor,
-  ExceptionFilter,
+  ModuleMetadata, DynamicModule, ModuleImport, ForwardReference, forwardRef,
+  NestModule, MiddlewareConsumer, MiddlewareConfigProxy, RouteInfo, RouteInfoOrController, RequestMethod,
+  NestMiddleware, Reflector,
+};
+
+// Tokens & helpers
+export {
+  APP_GUARD, APP_PIPE, APP_INTERCEPTOR, APP_FILTER, APP_ENHANCER_TOKENS, CACHE_MANAGER, REQUEST,
+  isAppEnhancerToken, getMetadata, SetMetadata,
+  buildSecureHeaders, applySecureHeaderRecord, withSecureHeaders,
+  Scope, Type, InjectionToken,
 };
 ```
+
+See [Argument metadata](/api/param-decorators), [Pipeline interfaces](/api/pipeline-interfaces) and [Module interfaces](/api/module-interfaces).

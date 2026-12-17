@@ -5,13 +5,16 @@ Giao thức AMQP 0-9-1 cho RabbitMQ.
 ## Thiết lập máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-rmq';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.RMQ,
   options: {
-    urls: ['amqp://localhost:5672'],
+    host: 'localhost',
+    port: 5672,
+    username: 'guest',
+    password: 'guest',
     queue: 'orders_queue',
     queueOptions: {
       durable: true,
@@ -19,27 +22,21 @@ const app = await BunFactory.createMicroservice(AppModule, {
   },
 });
 
-await app.listen();
+server.addHandler('order.create', async (data: CreateOrderDto) => {
+  return ordersService.create(data);
+});
+await server.listen();
 ```
 
 ## Trình xử lý tin nhắn
 
 ```typescript
-@Controller()
+import { MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+
 export class OrdersHandler {
   @MessagePattern('order.create')
-  async createOrder(@Payload() data: CreateOrderDto, @Ctx() context: RmqContext) {
-    const channel = context.getChannelRef();
-    const originalMsg = context.getMessage();
-    
-    try {
-      const order = await this.ordersService.create(data);
-      channel.ack(originalMsg);
-      return order;
-    } catch (error) {
-      channel.nack(originalMsg, false, true);
-      throw error;
-    }
+  async createOrder(@Payload() data: CreateOrderDto) {
+    return this.ordersService.create(data);
   }
 }
 ```
@@ -47,6 +44,10 @@ export class OrdersHandler {
 ## Cấu hình Client
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-rmq';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -54,7 +55,10 @@ export class OrdersHandler {
         name: 'ORDERS_SERVICE',
         transport: Transport.RMQ,
         options: {
-          urls: ['amqp://localhost:5672'],
+          host: 'localhost',
+          port: 5672,
+          username: 'guest',
+          password: 'guest',
           queue: 'orders_queue',
           queueOptions: {
             durable: true,
@@ -68,31 +72,10 @@ export class OrdersHandler {
 export class AppModule {}
 ```
 
-## Cấu hình Exchange
+## Tùy chọn nâng cao
 
-```typescript
-{
-  transport: Transport.RMQ,
-  options: {
-    urls: ['amqp://localhost:5672'],
-    queue: 'orders_queue',
-    exchange: 'orders_exchange',
-    exchangeType: 'topic',
-    routingKey: 'orders.*',
-  },
-}
-```
+`RmqServerOptions` hỗ trợ `host`, `port`, `username`, `password`, `vhost`, `queue`, `queueOptions`, `prefetchCount`, `noAck`, `persistent`, `requeue`, `heartbeat`, `frameMax`, `channelMax` và chính sách `reconnect`. Không có tùy chọn `urls`/`exchange` — server tiêu thụ từ hàng đợi `orbit.rpc.<pattern>`.
 
-## Xác nhận thủ công
+## Xác nhận tin nhắn
 
-```typescript
-@MessagePattern('tasks.process')
-async processTask(@Payload() data: Task, @Ctx() ctx: RmqContext) {
-  const channel = ctx.getChannelRef();
-  const msg = ctx.getMessage();
-  
-  await this.taskService.process(data);
-  
-  channel.ack(msg);
-}
-```
+ACK/NACK được `RmqServer` xử lý tự động quanh quá trình chạy handler (trừ khi `noAck: true`), và không có `RmqContext` với `getChannelRef()`/`getMessage()` cho handler. Nếu cần điều khiển broker mức thấp, dùng `RmqConnection` (được export) với `ack(channel, deliveryTag)`/`nack(channel, deliveryTag, multiple?, requeue?)`.

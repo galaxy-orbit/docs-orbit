@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-common
 
-Decorator, pipe, guard và exception được chia sẻ cho các ứng dụng Orbit.
+Decorator dùng chung, pipe, ngoại lệ, hợp đồng thực thi và tiện ích bảo mật cho ứng dụng Orbit. `@galaxy-stack/orbit-core` re-export phần lớn các mục này nên app có thể import từ một trong hai package.
 
 ## Cài đặt
 
@@ -16,6 +16,8 @@ import {
   UnauthorizedException,
   ForbiddenException,
   NotFoundException,
+  MethodNotAllowedException,
+  NotAcceptableException,
   ConflictException,
   GoneException,
   PayloadTooLargeException,
@@ -26,70 +28,42 @@ import {
   BadGatewayException,
   ServiceUnavailableException,
   GatewayTimeoutException,
+  HttpException,
 } from '@galaxy-stack/orbit-common';
 
 throw new NotFoundException('Không tìm thấy người dùng');
-throw new BadRequestException('Dữ liệu đầu vào không hợp lệ');
+throw new BadRequestException('Dữ liệu không hợp lệ');
 throw new UnauthorizedException();
 ```
 
+Tất cả mở rộng `HttpException` (status code + body JSON); `HttpException` cũng được re-export từ core.
+
 ## Pipe tích hợp
 
-### ParseIntPipe
+`ParseIntPipe`, `ParseFloatPipe`, `ParseBoolPipe`, `ParseArrayPipe`, `ParseEnumPipe`, `ParseUUIDPipe`, `DefaultValuePipe`, `TrimPipe`, `ValidationPipe`, `ZodValidationPipe`.
 
 ```typescript
 @Get(':id')
 findOne(@Param('id', ParseIntPipe) id: number) {
-  return { id }; // id chắc chắn là số
+  return { id }; // number
 }
-```
 
-### ParseBoolPipe
-
-```typescript
-@Get()
-findAll(@Query('active', ParseBoolPipe) active: boolean) {
-  return { active };
-}
-```
-
-### ParseFloatPipe
-
-```typescript
-@Get()
-findByPrice(@Query('price', ParseFloatPipe) price: number) {
-  return { price };
-}
-```
-
-### ParseArrayPipe
-
-```typescript
-@Get()
-findByIds(@Query('ids', ParseArrayPipe) ids: string[]) {
-  return { ids };
-}
-```
-
-### DefaultValuePipe
-
-```typescript
 @Get()
 findAll(
-  @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number
+  @Query('page', new DefaultValuePipe(1), ParseIntPipe) page: number,
+  @Query('active', ParseBoolPipe) active: boolean,
+  @Query('ids', ParseArrayPipe) ids: string[],
 ) {
-  return { page };
+  return { page, active, ids };
 }
-```
 
-### TrimPipe
-
-```typescript
 @Post()
 create(@Body('name', TrimPipe) name: string) {
-  return { name: name.trim() };
+  return { name };
 }
 ```
+
+Decorator tham số nhận `(data?, ...pipes)`; truyền tên trường (hoặc `undefined`) trước pipe inline. Muốn xác thực cả body dùng `@UsePipes(new ZodValidationPipe(schema, 'body'))` (xem [Xác thực](/vi/guide/validation)).
 
 ## Tải lên tệp
 
@@ -103,44 +77,49 @@ upload(@UploadedFile() file: File) {
 }
 ```
 
-## Decorator tiện ích
+## Decorator được core re-export
 
-### SetMetadata
+- `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, `Head`, `All`, `HttpCode`, `Header`, `Redirect`, `Render`
+- `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `SetMetadata`, `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`
+- `Param`, `Query`, `Body`, `Headers`, `Req`, `Request`, `Res`, `Response`, `Ip`, `Session`, `HostParam`, `UploadedFile`, `UploadedFiles`, `createParamDecorator`, `getParamMetadata`, `getRouteParamMetadata`
+- `Transform`, `Trim`, `ToInt`, `ToFloat`, `ToNumber`, `ToBoolean`, `ToDate`, `ToLowerCase`, `ToUpperCase`, `ToArray`, `DefaultValue`, `applyTransforms`
+- `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL`
+- Token: `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `APP_ENHANCER_TOKENS`, `CACHE_MANAGER`, `REQUEST`
+
+Ví dụ `SetMetadata` + `Reflector`:
 
 ```typescript
-import { SetMetadata } from '@galaxy-stack/orbit-common';
+import { SetMetadata, Reflector, type CanActivate, type ExecutionContext, Injectable } from '@galaxy-stack/orbit-common';
 
 export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
+
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(private reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext) {
+    const roles = this.reflector.get<string[]>('roles', context.getHandler());
+    // so khớp role với người dùng hiện tại...
+  }
+}
 
 @Get()
 @Roles('admin', 'moderator')
 adminOnly() {}
 ```
 
-### Reflector
-
-```typescript
-import { Reflector } from '@galaxy-stack/orbit-common';
-
-@Injectable()
-class RolesGuard implements CanActivate {
-  constructor(private reflector: Reflector) {}
-
-  canActivate(context: ExecutionContext) {
-    const roles = this.reflector.get<string[]>('roles', context.getHandler());
-    // Kiểm tra vai trò...
-  }
-}
-```
-
-## Ngữ cảnh thực thi
+## Hợp đồng thực thi
 
 ```typescript
 interface ExecutionContext {
   switchToHttp(): HttpArgumentsHost;
+  switchToRpc(): RpcArgumentsHost;
+  switchToWs(): WsArgumentsHost;
+  getArgs<T extends any[] = any[]>(): T;
+  getType<T extends string = string>(): T;
   getHandler(): Function;
   getClass(): Function;
-  getType(): string;
+  getNext?(): Function;
 }
 
 interface HttpArgumentsHost {
@@ -148,11 +127,7 @@ interface HttpArgumentsHost {
   getResponse<T = Response>(): T;
   getNext(): Function;
 }
-```
 
-## Metadata tham số
-
-```typescript
 interface ArgumentMetadata {
   type: 'body' | 'query' | 'param' | 'custom';
   metatype?: Type<unknown>;
@@ -160,52 +135,57 @@ interface ArgumentMetadata {
 }
 ```
 
-## Tất cả Xuất khẩu
+`OrbitInterceptor<T, R>` (alias `NestInterceptor`, `GalaxyInterceptor`) dựa trên Promise:
+
+```typescript
+interface OrbitInterceptor<T = any, R = any> {
+  intercept(context: ExecutionContext, next: CallHandler<T>): Promise<R> | R;
+}
+```
+
+## Tiện ích bảo mật
+
+- `buildSecureHeaders(options?)`, `applySecureHeaderRecord(response, record)`, `withSecureHeaders(handler, options?)` — header kiểu helmet (bật mặc định trong `OrbitFactory.create` trừ khi `security: false`)
+- `SecureHeaderOptions` — tùy chỉnh từng header
+
+## Xuất khẩu
 
 ```typescript
 // Ngoại lệ
 export {
-  HttpException,
-  BadRequestException,
-  UnauthorizedException,
-  ForbiddenException,
-  NotFoundException,
-  ConflictException,
-  InternalServerErrorException,
-  // ... thêm nữa
+  HttpException, BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException,
+  MethodNotAllowedException, NotAcceptableException, ConflictException, GoneException,
+  PayloadTooLargeException, UnsupportedMediaTypeException, UnprocessableEntityException,
+  InternalServerErrorException, NotImplementedException, BadGatewayException,
+  ServiceUnavailableException, GatewayTimeoutException,
 };
 
 // Pipe
 export {
-  ParseIntPipe,
-  ParseBoolPipe,
-  ParseFloatPipe,
-  ParseArrayPipe,
-  DefaultValuePipe,
-  TrimPipe,
-  ValidationPipe,
+  ParseIntPipe, ParseFloatPipe, ParseBoolPipe, ParseArrayPipe, ParseEnumPipe, ParseUUIDPipe,
+  DefaultValuePipe, TrimPipe, ValidationPipe, ZodValidationPipe, createZodDto,
 };
 
-// Decorator
+// Hợp đồng thực thi
 export {
-  SetMetadata,
-  UseGuards,
-  UsePipes,
-  UseInterceptors,
-  UseFilters,
+  ExecutionContext, ArgumentsHost, HttpArgumentsHost, RpcArgumentsHost, WsArgumentsHost,
+  ArgumentMetadata, CanActivate, OrbitInterceptor, NestInterceptor, PipeTransform, ExceptionFilter, CallHandler,
 };
 
-// Tiện ích
-export { Reflector };
-
-// Interface
+// Hợp đồng module / middleware
 export {
-  ExecutionContext,
-  ArgumentsHost,
-  ArgumentMetadata,
-  CanActivate,
-  PipeTransform,
-  NestInterceptor,
-  ExceptionFilter,
+  ModuleMetadata, DynamicModule, ModuleImport, ForwardReference, forwardRef,
+  NestModule, MiddlewareConsumer, MiddlewareConfigProxy, RouteInfo, RouteInfoOrController, RequestMethod,
+  NestMiddleware, Reflector,
+};
+
+// Token & helper
+export {
+  APP_GUARD, APP_PIPE, APP_INTERCEPTOR, APP_FILTER, APP_ENHANCER_TOKENS, CACHE_MANAGER, REQUEST,
+  isAppEnhancerToken, getMetadata, SetMetadata,
+  buildSecureHeaders, applySecureHeaderRecord, withSecureHeaders,
+  Scope, Type, InjectionToken,
 };
 ```
+
+Xem [Metadata tham số](/vi/api/param-decorators), [Interface pipeline](/vi/api/pipeline-interfaces) và [Interface module](/vi/api/module-interfaces).

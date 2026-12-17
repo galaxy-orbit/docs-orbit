@@ -1,17 +1,24 @@
 # Module Interfaces
 
-Interfaces for module configuration and dynamic modules.
+Interfaces for module configuration, dynamic modules, providers and middleware modules.
 
 ## ModuleMetadata
 
 ```typescript
+import type { Type, DynamicModule, ForwardReference, InjectionToken } from '@galaxy-stack/orbit-core';
+
+type ModuleImport = Type | DynamicModule | ForwardReference | (() => Type | DynamicModule);
+
 interface ModuleMetadata {
-  imports?: Array<Type<any> | DynamicModule | Promise<DynamicModule>>;
+  imports?: ModuleImport[];
   controllers?: Type<any>[];
   providers?: Provider[];
-  exports?: Array<string | symbol | Type<any> | Provider>;
+  exports?: Array<InjectionToken | Provider>;
+  global?: boolean;
 }
 ```
+
+`imports` accepts module classes, `DynamicModule` objects, `forwardRef()` references, and lazy factories `() => Module`. `exports` accepts provider tokens or provider objects; in the current core, module encapsulation is not enforced (all providers are registered in one container) — see [Modules](/guide/modules).
 
 ## DynamicModule
 
@@ -25,7 +32,7 @@ interface DynamicModule extends ModuleMetadata {
 ## Example Dynamic Module
 
 ```typescript
-import { Module, DynamicModule } from '@galaxy-stack/orbit-common';
+import { Module, type DynamicModule, type Type } from '@galaxy-stack/orbit-core';
 
 @Module({})
 export class DatabaseModule {
@@ -34,13 +41,10 @@ export class DatabaseModule {
       module: DatabaseModule,
       global: true,
       providers: [
-        {
-          provide: 'DATABASE_OPTIONS',
-          useValue: options,
-        },
+        { provide: 'DATABASE_OPTIONS', useValue: options },
         {
           provide: DatabaseService,
-          useFactory: (opts) => new DatabaseService(opts),
+          useFactory: (opts: DatabaseOptions) => new DatabaseService(opts),
           inject: ['DATABASE_OPTIONS'],
         },
       ],
@@ -49,8 +53,8 @@ export class DatabaseModule {
   }
 
   static forFeature(entities: Type<any>[]): DynamicModule {
-    const providers = entities.map(entity => ({
-      provide: getRepositoryToken(entity),
+    const providers = entities.map((entity) => ({
+      provide: `REPOSITORY_${entity.name}`,
       useFactory: (db: DatabaseService) => db.getRepository(entity),
       inject: [DatabaseService],
     }));
@@ -58,7 +62,7 @@ export class DatabaseModule {
     return {
       module: DatabaseModule,
       providers,
-      exports: providers,
+      exports: providers.map((p) => p.provide),
     };
   }
 }
@@ -67,43 +71,64 @@ export class DatabaseModule {
 ## Provider Types
 
 ```typescript
+import type { InjectionToken, Type, Scope } from '@galaxy-stack/orbit-core';
+
 interface ClassProvider<T = any> {
-  provide: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
   useClass: Type<T>;
   scope?: Scope;
 }
 
 interface ValueProvider<T = any> {
-  provide: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
   useValue: T;
 }
 
 interface FactoryProvider<T = any> {
-  provide: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
   useFactory: (...args: any[]) => T | Promise<T>;
-  inject?: Array<string | symbol | Type<any>>;
+  inject?: InjectionToken[];
   scope?: Scope;
 }
 
 interface ExistingProvider<T = any> {
-  provide: string | symbol | Type<T>;
-  useExisting: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
+  useExisting: InjectionToken<T>;
 }
+
+type Provider<T = any> = Type<T> | ClassProvider<T> | ValueProvider<T> | FactoryProvider<T> | ExistingProvider<T>;
 ```
 
-## NestModule Interface
+`useFactory` may be async — the container awaits it. `useExisting` creates an alias to another token.
+
+## NestModule and MiddlewareConsumer
+
+`NestModule` and `MiddlewareConsumer` are exported from `@galaxy-stack/orbit-core` (and `@galaxy-stack/orbit-common`). A module implementing `configure(consumer)` gets its middleware applied to matching routes:
 
 ```typescript
-interface NestModule {
-  configure(consumer: MiddlewareConsumer): void;
-}
+import { Module, type NestModule, type MiddlewareConsumer } from '@galaxy-stack/orbit-core';
 
-@Module({})
+@Module({ controllers: [UserController] })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(LoggerMiddleware)
+      .exclude({ path: 'health', method: RequestMethod.GET })
       .forRoutes('*');
   }
 }
 ```
+
+Middleware runs in registration order before routing: global `app.use()` middleware first, then module-configured middleware. See [Middleware](/guide/middleware).
+
+## Global Modules
+
+```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
+@Global()
+@Module({ providers: [ConfigService], exports: [ConfigService] })
+export class ConfigModule {}
+```
+
+Both `@Global()` and `@Module({ global: true })` mark a class module global, and `global: true` on a `DynamicModule` works as well.

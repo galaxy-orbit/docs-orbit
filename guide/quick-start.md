@@ -14,7 +14,7 @@ Verify the installation:
 
 ```bash
 bun --version
-# Should output 1.0.0 or higher
+# Should output 1.0.0 or higher (Orbit is developed and tested on Bun 1.4.x)
 ```
 
 ## Create New Project
@@ -26,11 +26,10 @@ The fastest way to start is using the Orbit CLI:
 ```bash
 orbit new my-app
 cd my-app
-bun install
 bun run dev
 ```
 
-This creates a complete project structure with TypeScript configuration, sample modules, and development scripts.
+`orbit new <name>` scaffolds a project with `package.json` (scripts `dev`, `start`, `build`, `test`), `tsconfig.json`, `src/main.ts`, `src/app.module.ts`, `src/app.controller.ts` (API template), `src/app.service.ts` and `src/app.resolver.ts` (GraphQL template), then runs `bun install`. Templates: `api` (default), `graphql`, `microservice` (`orbit new my-app --template graphql`). Use `--skip-install` to skip installing dependencies and `--directory <dir>` for a custom destination.
 
 ### Manual Setup
 
@@ -60,6 +59,19 @@ Create `tsconfig.json`:
     "experimentalDecorators": true,
     "emitDecoratorMetadata": true,
     "skipLibCheck": true
+  }
+}
+```
+
+Add scripts to `package.json` (or run files directly with `bun run src/main.ts`):
+
+```json
+{
+  "scripts": {
+    "dev": "bun run --watch src/main.ts",
+    "start": "bun run src/main.ts",
+    "build": "bun build src/main.ts --outdir dist --target bun",
+    "test": "bun test"
   }
 }
 ```
@@ -113,10 +125,13 @@ async function bootstrap() {
 bootstrap();
 ```
 
+`BunFactory` is an alias of `OrbitFactory`; `GalaxyFactory` is kept as a deprecated alias. `BunFactory.create(AppModule, options)` accepts `{ port?, hostname?, logger?, cors?, security?, render? }`.
+
 Run the application:
 
 ```bash
 bun run src/main.ts
+# or: bun run dev (uses the scaffolded script with --watch)
 ```
 
 Test it:
@@ -226,7 +241,8 @@ bun add @galaxy-stack/orbit-validation zod
 
 ```typescript
 import { z } from 'zod';
-import { UsePipes, ZodValidationPipe } from '@galaxy-stack/orbit-validation';
+import { Controller, Post, Body, UsePipes } from '@galaxy-stack/orbit-core';
+import { ZodValidationPipe } from '@galaxy-stack/orbit-validation';
 
 const CreateUserSchema = z.object({
   name: z.string().min(2).max(100),
@@ -236,7 +252,7 @@ const CreateUserSchema = z.object({
 @Controller('users')
 export class UserController {
   @Post()
-  @UsePipes(new ZodValidationPipe(CreateUserSchema))
+  @UsePipes(new ZodValidationPipe(CreateUserSchema, 'body'))
   create(@Body() body: z.infer<typeof CreateUserSchema>) {
     return this.userService.create(body);
   }
@@ -256,7 +272,7 @@ import { DatabaseModule } from '@galaxy-stack/orbit-database';
 @Module({
   imports: [
     DatabaseModule.forRoot({
-      type: 'postgresql',
+      type: 'postgres',
       url: process.env.DATABASE_URL,
     }),
   ],
@@ -267,7 +283,7 @@ class AppModule {}
 ### Add Authentication
 
 ```bash
-bun add @galaxy-stack/orbit-auth
+bun add @galaxy-stack/orbit-auth jose
 ```
 
 ```typescript
@@ -276,9 +292,11 @@ import { AuthModule } from '@galaxy-stack/orbit-auth';
 
 @Module({
   imports: [
-    AuthModule.register({
-      secret: process.env.JWT_SECRET,
-      expiresIn: '1d',
+    AuthModule.forRoot({
+      jwt: {
+        secret: process.env.JWT_SECRET,
+        signOptions: { expiresIn: '1d' },
+      },
     }),
   ],
 })
@@ -289,27 +307,24 @@ class AppModule {}
 
 A typical Orbit project structure:
 
-```
+```text
 my-app/
 ├── src/
 │   ├── main.ts              # Application entry point
 │   ├── app.module.ts        # Root module
-│   ├── app.controller.ts    # Root controller
+│   ├── app.controller.ts    # Root controller (API template)
 │   ├── app.service.ts       # Root service
-│   ├── users/
-│   │   ├── user.module.ts
-│   │   ├── user.controller.ts
-│   │   ├── user.service.ts
-│   │   └── dto/
-│   │       └── create-user.dto.ts
-│   └── common/
-│       ├── guards/
-│       ├── pipes/
-│       └── interceptors/
-├── test/
+│   ├── app.resolver.ts      # Root resolver (GraphQL template)
+│   ├── app.handler.ts       # Message handler (microservice template)
+│   └── users/
+│       ├── user.module.ts
+│       ├── user.controller.ts
+│       ├── user.service.ts
+│       └── dto/
+│           └── create-user.dto.ts
 ├── tsconfig.json
 ├── package.json
-└── bun.lockb
+└── bun.lock
 ```
 
 ## Development Mode
@@ -322,9 +337,12 @@ orbit dev
 bun --watch run src/main.ts
 ```
 
+`orbit dev` runs `bun run --watch` on `src/main.ts` (or `--entry <file>`) through the CLI; `orbit build` bundles with `bun build --target bun` into `dist/`.
+
 ## Next Steps
 
 - Learn about [Modules](/guide/modules) for organizing your code
 - Understand [Dependency Injection](/guide/dependency-injection)
 - Add [Guards](/guide/guards) for authentication
 - Integrate a [Database](/guide/database)
+- See the [CLI reference](/ecosystem/cli) for all commands

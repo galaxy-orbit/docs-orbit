@@ -1,28 +1,33 @@
 # Decorators Reference
 
-Complete reference for all Orbit decorators.
+Complete reference for all Orbit decorators. Every decorator below is exported from both `@galaxy-stack/orbit-core` and `@galaxy-stack/orbit-common` unless noted; importing from either package is equivalent.
 
-## Module Decorators
+## Module & Class Decorators
 
 ### @Module
 
 Defines a module with its dependencies.
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+
 @Module({
-  imports: [OtherModule],      // Modules to import
+  imports: [OtherModule],      // Modules to import (classes, DynamicModule, forwardRef, lazy factory)
   controllers: [MyController], // HTTP controllers
-  providers: [MyService],      // Injectable providers
-  exports: [MyService],        // Providers to share
+  providers: [MyService],      // Injectable providers (class, useClass, useValue, useFactory, useExisting)
+  exports: [MyService],        // Providers to share (metadata; see Modules for encapsulation limits)
+  global: true,                // Optional: equivalent to @Global()
 })
 class MyModule {}
 ```
 
 ### @Global
 
-Makes a module global (providers available everywhere).
+Makes a module global (its providers are registered for the whole application). `@Module({ global: true })` is equivalent.
 
 ```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
 @Global()
 @Module({
   providers: [ConfigService],
@@ -31,8 +36,6 @@ Makes a module global (providers available everywhere).
 class ConfigModule {}
 ```
 
-## Controller Decorators
-
 ### @Controller
 
 Declares a class as an HTTP controller.
@@ -40,7 +43,7 @@ Declares a class as an HTTP controller.
 ```typescript
 @Controller()              // No prefix
 @Controller('users')       // With prefix
-@Controller({ path: 'users', host: 'admin.example.com' })
+@Controller({ path: 'users', host: 'admin.example.com' }) // host is metadata only
 ```
 
 ## Route Decorators
@@ -51,6 +54,7 @@ Declares a class as an HTTP controller.
 @Get()                    // GET /
 @Get('path')              // GET /path
 @Get(':id')               // GET /:id
+@Get('files/*')           // trailing wildcard only
 
 @Post()
 @Put()
@@ -63,7 +67,7 @@ Declares a class as an HTTP controller.
 
 ### @HttpCode
 
-Set response status code.
+Set the success response status code (never overrides error status `>= 400`).
 
 ```typescript
 @Post()
@@ -73,27 +77,32 @@ create() {}
 
 ### @Header
 
-Set response header.
+Set response header(s); repeatable and additive.
 
 ```typescript
 @Get()
 @Header('Cache-Control', 'max-age=3600')
+@Header('X-Custom', 'value')
 getData() {}
 ```
 
 ### @Redirect
 
-Redirect to another URL.
+Redirect responses. Implemented by the request handler: static URL responds with `Location` and the given status (handler body ignored, `@Header()` kept); `@Redirect()` with an empty URL uses the handler's return value (`string` URL or `{ url | location, statusCode }`).
 
 ```typescript
 @Get('old')
 @Redirect('/new', 301)
-redirect() {}
+redirect() { return {}; }
+
+@Get('dynamic')
+@Redirect()
+dynamicRedirect() { return { url: '/target', statusCode: 302 }; }
 ```
 
 ### @Render
 
-Render a view template.
+Render a template through the `render` hook passed to `OrbitFactory.create(AppModule, { render })`. Without a hook, the route responds `501` JSON with a clear message.
 
 ```typescript
 @Get()
@@ -110,14 +119,20 @@ index() {
 ```typescript
 @Get(':id')
 handler(
-  @Param() params: object,           // All params
-  @Param('id') id: string,           // Single param
-  @Query() query: object,            // All query params
-  @Query('page') page: string,       // Single query param
-  @Body() body: object,              // Request body
-  @Body('name') name: string,        // Body property
-  @Headers() headers: object,        // All headers
-  @Headers('auth') auth: string,     // Single header
+  @Param() params: Record<string, string>,   // All path params
+  @Param('id') id: string,                   // Single path param
+  @Query() query: Record<string, string>,    // All query params
+  @Query('page') page: string,               // Single query param
+  @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number, // Inline pipes
+  @Body() body: object,                      // Request body
+  @Body('name') name: string,                // Body property
+  @Headers() headers: Record<string, string>,// All headers
+  @Headers('auth') auth: string,             // Single header (case-insensitive)
+  @Ip() ip: string,                          // First x-forwarded-for or 'unknown'
+  @HostParam('host') host: string,           // Host / hostname / sub-domain label
+  @Session() session: Record<string, any>,   // Per-request session object
+  @UploadedFile('file') file: File,          // Multipart file (lazy FormData parsing)
+  @UploadedFiles('docs') docs: File[],       // Multipart files
 ) {}
 ```
 
@@ -126,17 +141,19 @@ handler(
 ```typescript
 @Get()
 handler(
-  @Req() request: Request,
-  @Res() response: Response,
+  @Req() request: Request,        // Raw Web Request (@Request is an alias)
+  @Res() response: OrbitResponse, // Response controller: status/header/json/send/redirect
 ) {}
 ```
+
+Returning a `Response` wins; returning a value serializes normally; returning `undefined` with `@Res()` sends the buffered `OrbitResponse` (or `204` if nothing was sent).
 
 ### Custom Decorators
 
 ```typescript
-const CurrentUser = createParamDecorator((data, ctx) => {
-  const request = ctx.switchToHttp().getRequest();
-  return request.user;
+const CurrentUser = createParamDecorator((data: string | undefined, ctx: ExecutionContext) => {
+  const request = ctx.switchToHttp().getRequest<{ user?: Record<string, any> }>();
+  return data ? request.user?.[data] : request.user;
 });
 
 @Get()
@@ -147,7 +164,7 @@ handler(@CurrentUser() user: User) {}
 
 ### @Injectable
 
-Marks a class as injectable.
+Marks a class as injectable and sets its lifetime.
 
 ```typescript
 @Injectable()
@@ -162,7 +179,7 @@ class TransientService {}
 
 ### @Inject
 
-Inject by token.
+Inject by token (class, string or symbol).
 
 ```typescript
 constructor(
@@ -173,7 +190,7 @@ constructor(
 
 ### @Optional
 
-Mark dependency as optional.
+Mark dependency as optional (injects `undefined` when missing).
 
 ```typescript
 constructor(
@@ -185,7 +202,7 @@ constructor(
 
 ### @UseGuards
 
-Apply guards.
+Apply guard classes or instances; guards run global → controller → method. A `false` result yields `403`.
 
 ```typescript
 @UseGuards(AuthGuard)
@@ -194,16 +211,16 @@ Apply guards.
 
 ### @UsePipes
 
-Apply pipes.
+Apply pipes; they run for every parameter in scope (use validation `scope` when mixing parameter kinds).
 
 ```typescript
 @UsePipes(ValidationPipe)
-@UsePipes(new ValidationPipe({ transform: true }))
+@UsePipes(new ValidationPipe({ transform: true, scope: 'body' }))
 ```
 
 ### @UseInterceptors
 
-Apply interceptors.
+Apply promise-based interceptors; the first registered is the outermost.
 
 ```typescript
 @UseInterceptors(LoggingInterceptor)
@@ -212,42 +229,60 @@ Apply interceptors.
 
 ### @UseFilters
 
-Apply exception filters.
+Apply exception filters. `@Catch(...types)` restricts which thrown errors a filter handles.
 
 ```typescript
 @UseFilters(HttpExceptionFilter)
 ```
 
-## Metadata Decorators
+### @Catch
 
-### @SetMetadata
-
-Set custom metadata.
+Declare the exception types a filter handles. `@Catch(HttpException)` matches `instanceof HttpException`; `@Catch()` or no `@Catch` catches everything.
 
 ```typescript
-@SetMetadata('roles', ['admin'])
-@Get()
-adminOnly() {}
-
-// Or create custom decorator
-const Roles = (...roles: string[]) => SetMetadata('roles', roles);
-
-@Roles('admin', 'moderator')
-@Get()
-handler() {}
+@Catch(HttpException, BadRequestException)
+export class HttpExceptionFilter implements ExceptionFilter {
+  catch(exception: unknown, host: ArgumentsHost) { /* ... */ }
+}
 ```
 
-## Lifecycle Decorators
+## Metadata Decorators
+
+### @SetMetadata / Reflector
+
+Set custom metadata on a class or method and read it with `Reflector` (injectable).
 
 ```typescript
-class MyService implements OnModuleInit, OnModuleDestroy {
-  onModuleInit() {
-    console.log('Module initialized');
-  }
+import { SetMetadata, Injectable, type CanActivate, type ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Reflector } from '@galaxy-stack/orbit-core';
 
-  onModuleDestroy() {
-    console.log('Module destroyed');
+export const Roles = (...roles: string[]) => SetMetadata('roles', roles);
+
+@Get()
+@Roles('admin')
+adminOnly() {}
+
+@Injectable()
+class RolesGuard implements CanActivate {
+  constructor(private reflector: Reflector) {}
+  canActivate(context: ExecutionContext) {
+    const roles = this.reflector.getAllAndOverride<string[]>('roles', [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    return !roles || roles.length > 0;
   }
+}
+```
+
+## Lifecycle
+
+```typescript
+class MyService implements OnModuleInit, OnApplicationBootstrap, OnApplicationShutdown, OnModuleDestroy {
+  onModuleInit() {}
+  onApplicationBootstrap() {}
+  onApplicationShutdown(signal?: string) {}
+  onModuleDestroy() {}
 }
 ```
 
@@ -255,7 +290,7 @@ class MyService implements OnModuleInit, OnModuleDestroy {
 
 ### @Version
 
-Set API version.
+Records `VERSION_METADATA` on the controller or handler for `VersioningManager` (standalone — the router does not yet enforce versions automatically; see [API Versioning](/guide/versioning)).
 
 ```typescript
 @Controller('users')

@@ -1,11 +1,11 @@
 # Decorator Route
 
-Decorator phương thức HTTP để định nghĩa route.
+Decorator phương thức HTTP để định nghĩa route, cùng các decorator định dạng phản hồi. Tất cả được export từ `@galaxy-stack/orbit-core` và `@galaxy-stack/orbit-common`.
 
 ## Phương thức HTTP
 
 ```typescript
-import { Get, Post, Put, Patch, Delete, Head, Options, All } from '@galaxy-stack/orbit-common';
+import { Controller, Get, Post, Put, Patch, Delete, Head, Options, All } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 export class UsersController {
@@ -38,7 +38,9 @@ export class UsersController {
 }
 ```
 
-## Tham số Route
+## Tham số Route và Wildcard
+
+Tham số đường dẫn dùng `:name` theo từng segment. Wildcard `*` chỉ được hỗ trợ ở **segment cuối** (`/files/*`); wildcard giữa chuỗi như `ab*cd` không khớp.
 
 ```typescript
 @Get('users/:userId/posts/:postId')
@@ -48,15 +50,15 @@ getPost(
 ) {}
 
 @Get('files/*')
-getFile(@Param('*') filePath: string) {}
+getFile(@Param() params: Record<string, string>) {}
 ```
 
 ## @HttpCode
 
-Đặt mã trạng thái phản hồi.
+Đặt mã trạng thái thành công. Phản hồi lỗi (`status >= 400`) không bao giờ bị `@HttpCode` ghi đè.
 
 ```typescript
-import { HttpCode } from '@galaxy-stack/orbit-common';
+import { HttpCode } from '@galaxy-stack/orbit-core';
 
 @Post()
 @HttpCode(201)
@@ -69,10 +71,10 @@ remove() {}
 
 ## @Header
 
-Đặt header phản hồi.
+Thêm header phản hồi. Nhiều `@Header` cộng dồn.
 
 ```typescript
-import { Header } from '@galaxy-stack/orbit-common';
+import { Header } from '@galaxy-stack/orbit-core';
 
 @Get()
 @Header('Cache-Control', 'max-age=3600')
@@ -82,14 +84,19 @@ findAll() {}
 
 ## @Redirect
 
-Chuyển hướng đến URL khác.
+Chuyển hướng đến URL khác. Được request handler thực thi (không chỉ ghi metadata):
+
+- `@Redirect(url, status = 302)` với `url` khác rỗng: trả về status đó kèm header `Location`; body của handler bị bỏ qua; `@Header()` được giữ nguyên.
+- `@Redirect()` (url rỗng): chuyển hướng động — handler trả chuỗi URL hoặc `{ url, statusCode }` (cũng chấp nhận `location`). Nếu không có URL, phản hồi là `500`.
 
 ```typescript
-import { Redirect } from '@galaxy-stack/orbit-common';
+import { Redirect } from '@galaxy-stack/orbit-core';
 
 @Get('old-path')
-@Redirect('new-path', 301)
-redirect() {}
+@Redirect('/new-path', 301)
+redirect() {
+  return { ignored: true };
+}
 
 @Get('dynamic')
 @Redirect()
@@ -100,10 +107,14 @@ dynamicRedirect() {
 
 ## @Render
 
-Hiển thị template view.
+Render template view qua hook `render` truyền vào `OrbitFactory.create(AppModule, { render })`.
 
 ```typescript
-import { Render } from '@galaxy-stack/orbit-common';
+import { Render } from '@galaxy-stack/orbit-core';
+
+const app = await BunFactory.create(AppModule, {
+  render: async (template, data, request) => `<h1>${template}: ${data.title}</h1>`,
+});
 
 @Get()
 @Render('index')
@@ -111,3 +122,5 @@ root() {
   return { title: 'Home' };
 }
 ```
+
+Chữ ký hook: `(template: string, data: any, request: Request) => string | Response | Promise<string | Response>`; kết quả được trả với `text/html; charset=utf-8` (hoặc `Response` trả về nguyên trạng). Không có hook `render`, route `@Render` trả `501` với `{ statusCode: 501, message: 'Render is not configured: ...', template }`. `@Header()` được giữ; `@HttpCode` không áp dụng cho phản hồi render.

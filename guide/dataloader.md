@@ -4,51 +4,40 @@ DataLoader solves the N+1 query problem in GraphQL by batching and caching datab
 
 ## Setup
 
+`GraphQLModule.forRoot({ loaders })` creates a fresh `DataLoaderContext` per request; each loader is a factory returning a `DataLoader`. There is no `DataLoaderModule`:
+
 ```typescript
-import { Module } from '@galaxy-stack/orbit-common';
-import { GraphQLModule } from '@galaxy-stack/orbit-graphql';
-import { DataLoaderModule } from '@galaxy-stack/orbit-graphql';
+import { Module } from '@galaxy-stack/orbit-core';
+import { GraphQLModule, createDataLoader } from '@galaxy-stack/orbit-graphql';
 
 @Module({
   imports: [
     GraphQLModule.forRoot({
-      autoSchemaFile: true,
+      resolvers: [PostsResolver],
+      loaders: {
+        users: () =>
+          createDataLoader<number, User>(async (ids) => {
+            const users = await usersService.findByIds(ids);
+            return ids.map((id) => users.find((u) => u.id === id) ?? new Error('not found'));
+          }),
+      },
     }),
-    DataLoaderModule,
   ],
 })
 export class AppModule {}
 ```
 
-## Creating a DataLoader
-
-```typescript
-import { Injectable } from '@galaxy-stack/orbit-common';
-import { DataLoaderFactory, Loader } from '@galaxy-stack/orbit-graphql';
-
-@Injectable()
-export class UsersLoader {
-  constructor(private readonly usersService: UsersService) {}
-
-  @Loader('users')
-  createLoader(): DataLoaderFactory<number, User> {
-    return {
-      batch: async (ids: number[]) => {
-        const users = await this.usersService.findByIds(ids);
-        return ids.map(id => users.find(u => u.id === id) || null);
-      },
-    };
-  }
-}
-```
-
 ## Using DataLoader in Resolvers
 
+`@Loader('users')` pulls the loader from `context.loaders` (created by `GraphQLHandler` from the `loaders` option) and injects it as a parameter:
+
 ```typescript
-@Resolver('Post')
+import { Resolver, ResolveField, Parent, Loader, DataLoader } from '@galaxy-stack/orbit-graphql';
+
+@Resolver(() => Post)
 export class PostsResolver {
-  @ResolveField('author')
-  async getAuthor(
+  @ResolveField(() => User)
+  async author(
     @Parent() post: Post,
     @Loader('users') usersLoader: DataLoader<number, User>,
   ) {
@@ -57,35 +46,41 @@ export class PostsResolver {
 }
 ```
 
-## Batch Loading Multiple Fields
+`@Loader(name)` also works when the loader is registered manually in a `DataLoaderContext` (`ctx.registerLoader(name, factory)`).
+
+## Creating a DataLoader directly
+
+`createDataLoader(batchFn, options?)` (alias of `new DataLoader({ batchFn, ...options })`):
 
 ```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { createDataLoader, DataLoader } from '@galaxy-stack/orbit-graphql';
+
 @Injectable()
-export class PostsLoader {
-  @Loader('userPosts')
-  createLoader(): DataLoaderFactory<number, Post[]> {
-    return {
-      batch: async (userIds: number[]) => {
-        const posts = await this.postsService.findByUserIds(userIds);
-        return userIds.map(id => posts.filter(p => p.userId === id));
+export class UsersLoader {
+  constructor(private readonly usersService: UsersService) {}
+
+  create(): DataLoader<number, User> {
+    return createDataLoader<number, User>(
+      async (ids) => {
+        const users = await this.usersService.findByIds(ids);
+        return ids.map((id) => users.find((u) => u.id === id) ?? new Error('not found'));
       },
-    };
+      { cache: true, maxBatchSize: 100, cacheKeyFn: (key) => String(key) },
+    );
   }
 }
 ```
 
-## Caching Options
+## DataLoader API
 
-```typescript
-@Loader('users')
-createLoader(): DataLoaderFactory<number, User> {
-  return {
-    batch: async (ids) => this.batchLoad(ids),
-    options: {
-      cache: true,
-      maxBatchSize: 100,
-      cacheKeyFn: (key) => String(key),
-    },
-  };
-}
-```
+- `load(key)` — returns `Promise<V>`
+- `loadMany(keys)` — returns `Promise<(V | Error)[]>`
+- `clear(key)`, `clearAll()`, `prime(key, value)`
+- Options: `cache` (default `true`), `cacheKeyFn`, `maxBatchSize`, `batchScheduleFn`
+
+`DataLoaderFactory` is just the type `() => DataLoader<K, V>`, not an object `{ batch }` as older documentation claimed.
+
+## DataLoaderContext
+
+`createDataLoaderContext()` creates a `DataLoaderContext` with `registerLoader(name, factory)`, `getLoader<K, V>(name)`, `clearAll()` — handy when building a schema/handler manually in tests.

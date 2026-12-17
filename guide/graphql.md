@@ -17,13 +17,26 @@ import { GraphQLModule } from '@galaxy-stack/orbit-graphql';
 @Module({
   imports: [
     GraphQLModule.forRoot({
-      autoSchemaFile: true,
-      playground: true,
       path: '/graphql',
+      playground: true,
+      introspection: true,
+      resolvers: [UserResolver],
     }),
   ],
 })
 export class AppModule {}
+```
+
+`GraphQLModule.forRoot(options)` builds the schema and provides `GRAPHQL_SCHEMA` plus `'GraphQLHandler'`; resolvers listed in `resolvers` are registered as DI providers. The module does not mount an HTTP route by itself — resolve the handler and forward to it:
+
+```typescript
+const app = await OrbitFactory.create(AppModule);
+const handler = await app.getContainer().resolve<GraphQLHandler>('GraphQLHandler');
+app.use(async (request, next) => {
+  if (new URL(request.url).pathname !== '/graphql') return next();
+  return handler.handle(request);
+});
+await app.listen();
 ```
 
 ## Object Types
@@ -50,13 +63,12 @@ export class User {
 }
 ```
 
+When `typeFn` is omitted, the `design:type` is used: `String` → `String`, `Number` → `Float`, `Boolean` → `Boolean`, `Date` → `DateTime` (ISO-8601), registered enum → GraphQL enum.
+
 ## Resolvers
 
 ```typescript
-import { Resolver, Query, Mutation, Args, Int } from '@galaxy-stack/orbit-graphql';
-import { UserService } from './user.service';
-import { User } from './user.type';
-import { CreateUserInput } from './dto/create-user.input';
+import { Resolver, Query, Mutation, Args, Int, ID } from '@galaxy-stack/orbit-graphql';
 
 @Resolver(() => User)
 export class UserResolver {
@@ -68,7 +80,7 @@ export class UserResolver {
   }
 
   @Query(() => User, { nullable: true })
-  user(@Args('id', { type: () => Int }) id: number) {
+  user(@Args('id', { type: () => ID }) id: string) {
     return this.userService.findOne(id);
   }
 
@@ -78,6 +90,8 @@ export class UserResolver {
   }
 }
 ```
+
+`@Query(() => Type, options?)` / `@Mutation(() => Type, options?)` take a type-returning function; root fields and arguments are **non-null by default** — pass `{ nullable: true }` to make a field/argument optional. `@Args(name, { type?, nullable?, defaultValue? })` — omit `type` to infer from `design:paramtypes` (including `@InputType()`); use an `@ArgsType()` class with a bare `@Args()` to expand its fields into top-level arguments. `GraphQLHandler` answers **400** for malformed JSON, missing query, syntax errors and validation errors, and **200** with `errors` for resolver execution errors.
 
 ## Input Types
 
@@ -98,6 +112,8 @@ export class CreateUserInput {
 ```
 
 ## Field Resolvers
+
+`@ResolveField()` attaches a resolver for a field declared on the target `@ObjectType()` (referenced via `@Resolver(() => User)`):
 
 ```typescript
 @Resolver(() => User)
@@ -140,17 +156,18 @@ export class UserResolver {
 ## Subscriptions
 
 ```typescript
-import { Resolver, Subscription, Mutation } from '@galaxy-stack/orbit-graphql';
-import { PubSub } from '@galaxy-stack/orbit-graphql';
+import { Resolver, Subscription, Mutation, Args, PubSub } from '@galaxy-stack/orbit-graphql';
 
 const pubSub = new PubSub();
 
 @Resolver()
 export class NotificationResolver {
   @Subscription(() => Notification, {
+    name: 'notificationAdded',
     filter: (payload, variables) => {
-      return payload.userId === variables.userId;
+      return payload.notificationAdded.userId === variables.userId;
     },
+    resolve: (payload) => payload.notificationAdded,
   })
   notificationAdded(@Args('userId') userId: string) {
     return pubSub.asyncIterator('notificationAdded');
@@ -159,37 +176,62 @@ export class NotificationResolver {
   @Mutation(() => Notification)
   async sendNotification(@Args('input') input: SendNotificationInput) {
     const notification = await this.notificationService.create(input);
-    pubSub.publish('notificationAdded', notification);
+    await pubSub.publish('notificationAdded', { notificationAdded: notification });
     return notification;
   }
 }
 ```
 
+`@Subscription(typeFn?, options?)` or `@Subscription('name', options?)`; `filter(payload, variables, context, info)` filters the iterator, `resolve(payload, args, context, info)` maps the payload.
+
 ## Guards and Interceptors
 
+`GraphQLHandler` executes GraphQL directly and does not run core `@UseGuards()` / interceptors on resolvers — enforce access inside resolvers or through the `context` factory. `@UseGuards`/`@CurrentUser` (if used) come from core/common/auth, not `orbit-graphql`:
+
 ```typescript
+import { Resolver, Query, Context } from '@galaxy-stack/orbit-graphql';
+
 @Resolver(() => User)
-@UseGuards(GqlAuthGuard)
 export class UserResolver {
   @Query(() => User)
-  me(@CurrentUser() user: User) {
-    return user;
+  me(@Context() ctx: { request: Request; user?: User }) {
+    return ctx.user ?? null;
   }
 }
 ```
 
 ## Schema Directives
 
+SDL directives such as `@deprecated` are expressed through `@Field` options `deprecationReason`/`description` (there is no `Directive` decorator in `orbit-graphql`; the federation `Directive` lives in `orbit-graphql-federation`):
+
 ```typescript
-import { Directive, Field, ObjectType } from '@galaxy-stack/orbit-graphql';
+import { Field, ObjectType } from '@galaxy-stack/orbit-graphql';
 
 @ObjectType()
 export class User {
-  @Field()
-  @Directive('@deprecated(reason: "Use fullName instead")')
+  @Field({ deprecationReason: 'Use fullName instead' })
   name: string;
 
   @Field()
   fullName: string;
+}
+```
+
+## Enums
+
+```typescript
+import { registerEnumType, Field, ObjectType } from '@galaxy-stack/orbit-graphql';
+
+export enum UserRole {
+  ADMIN = 'ADMIN',
+  USER = 'USER',
+}
+
+registerEnumType(UserRole, { name: 'UserRole' });
+
+@ObjectType()
+export class Profile {
+  @Field(() => UserRole)
+  role: UserRole;
 }
 ```

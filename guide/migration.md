@@ -30,10 +30,13 @@ orbit migrate ./my-nestjs-app
 ```
 
 The migration tool will:
-- Update import statements from `@nestjs/*` to `@galaxy-stack/orbit-*`
-- Change `NestFactory` to `BunFactory`
-- Update `package.json` dependencies
-- Create backup files (`.bak`)
+- Update import statements from `@nestjs/*` to `@galaxy-stack/orbit-*` (`@nestjs/common` maps to core + common)
+- Rewrite `NestFactory.create` to `OrbitFactory.create` (renaming the import and stripping the generic type argument); `NestFactory.createMicroservice` / `createApplicationContext` are reported with their real replacement (`MicroserviceFactory.create`, or `OrbitFactory.create` + `app.close()`)
+- Rewrite `bcrypt.hash`/`bcrypt.compare` to `Bun.password.hash`/`Bun.password.verify` and `AuthGuard('jwt')` to the DI-provided `AuthGuard` from `@galaxy-stack/orbit-auth`
+- Update `package.json` dependencies (adds `@galaxy-stack/orbit-*` + `reflect-metadata`, drops `@nestjs/cli`/`@nestjs/schematics`, swaps `@nestjs/testing` for `@galaxy-stack/orbit-testing`) and `src/main.ts`
+- Back up modified files to `<file>.bak` (disable with `--skip-backup`)
+
+It does **not** rewrite modules, controllers, DTOs or database code, and there is no `--skip-git` option. Run `orbit migrate analyze ./my-nestjs-app` first.
 
 ### Update Imports Only
 
@@ -83,13 +86,17 @@ export class User {
   name: string;
 }
 
-// After (Drizzle)
-import { pgTable, serial, text } from 'drizzle-orm/pg-core';
+// After (Drizzle + orbit-database entity)
+import { Entity, Column, PrimaryGeneratedColumn } from '@galaxy-stack/orbit-database';
 
-export const users = pgTable('users', {
-  id: serial('id').primaryKey(),
-  name: text('name').notNull(),
-});
+@Entity('users')
+export class User {
+  @PrimaryGeneratedColumn('increment')
+  id!: number;
+
+  @Column()
+  name!: string;
+}
 ```
 
 Repository pattern:
@@ -99,14 +106,20 @@ Repository pattern:
 @InjectRepository(User)
 private userRepository: Repository<User>
 
-// After (Drizzle)
-@InjectDatabase()
-private db: Database
+// After (Orbit)
+import { Inject } from '@galaxy-stack/orbit-core';
+import { DATA_SOURCE, BunDataSource, InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+
+constructor(@Inject(DATA_SOURCE) private dataSource: BunDataSource) {
+  this.userRepository = dataSource.getRepository(User);
+}
 
 async findAll() {
-  return this.db.select().from(users);
+  return this.userRepository.findAll();
 }
 ```
+
+`DatabaseModule.forFeature([User], tableMap)` registers and exports a string provider token `REPOSITORY_User`, so `@Inject('REPOSITORY_User') repo: Repository<User>` works. `InjectRepository(entity)` itself only records metadata (`database:repository`) and does not wire the inject token — inject `DATA_SOURCE` and call `getRepository()` (or use `@Inject('REPOSITORY_User')`) as shown above.
 
 ### Authentication (Passport → @galaxy-stack/orbit-auth)
 
@@ -114,11 +127,14 @@ async findAll() {
 // Before (Passport)
 @UseGuards(AuthGuard('jwt'))
 
-// After
-import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
+// After — AuthGuard reads the JWT configured in AuthModule.forRoot
+import { UseGuards } from '@galaxy-stack/orbit-core';
+import { AuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(AuthGuard)
 ```
+
+`AuthGuard` and `JwtAuthGuard` are both provided and exported by `AuthModule.forRoot({ jwt: { secret }, guard: { extractToken?, validateUser? } })`. `JwtAuthGuard` is constructible standalone (`new JwtAuthGuard({ secret })`). The migration tool rewrites `AuthGuard('jwt')` to the DI-provided `AuthGuard` and warns you to configure `AuthModule.forRoot` and add a `@Catch(UnauthorizedException)` filter for a 401 response. Non-JWT strategies warn that a custom guard is required.
 
 JWT service:
 
@@ -222,10 +238,7 @@ const app = await BunFactory.create(AppModule);
 - Guards, Pipes, Interceptors
 - Exception filters
 - GraphQL resolvers
-- Microservice patterns
-- WebSocket gateways
-- Scheduling
-- Health checks
+- Microservices are not wired into the `OrbitFactory` HTTP app — use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`, and `WebSocketsModule`, `ScheduleModule`, `TerminusModule` directly
 
 ### Requires Manual Update
 - TypeORM/Mongoose → Drizzle
@@ -235,5 +248,7 @@ const app = await BunFactory.create(AppModule);
 - Platform-specific features
 
 ### Not Supported
-- Nest CLI schematics (use `orbit generate`)
+- Nest CLI schematics (use `orbit generate` from the Bun-only Orbit CLI)
 - Nest DevTools (use `@galaxy-stack/orbit-devtools`)
+- `@nestjs/cqrs` sagas (Orbit CQRS has buses, event publisher and aggregate roots, no `@Saga()`)
+- Module encapsulation (`exports` is metadata; all providers share one container) and automatic API versioning (`VersioningManager` is standalone)

@@ -5,14 +5,14 @@ Environment-based configuration with `@galaxy-stack/orbit-config`.
 ## Setup
 
 ```typescript
-import { Module } from '@galaxy-stack/orbit-common';
+import { Module } from '@galaxy-stack/orbit-core';
 import { ConfigModule } from '@galaxy-stack/orbit-config';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       envFilePath: '.env',
-      isGlobal: true,
+      isGlobal: true, // default false — enable to avoid re-importing
     }),
   ],
 })
@@ -22,7 +22,7 @@ export class AppModule {}
 ## Using ConfigService
 
 ```typescript
-import { Injectable } from '@galaxy-stack/orbit-common';
+import { Injectable } from '@galaxy-stack/orbit-core';
 import { ConfigService } from '@galaxy-stack/orbit-config';
 
 @Injectable()
@@ -32,11 +32,14 @@ export class DatabaseService {
   connect() {
     const url = this.config.get<string>('DATABASE_URL');
     const poolSize = this.config.get<number>('DB_POOL_SIZE', 10);
+    const required = this.config.getOrThrow<string>('JWT_SECRET');
   }
 }
 ```
 
-## Typed Configuration
+Methods: `get(path, defaultValue?)`, `getOrThrow(path)`, `set(path, value)`, `setEnableCache(bool)`, `getProfile()`, `isProfile(...profiles)`, `isDevelopment()`, `isProduction()`, `isStaging()`, `isTest()`. There is no `has()` — use `get(path) !== undefined`.
+
+## Typed Configuration (Zod)
 
 ```typescript
 import { z } from 'zod';
@@ -49,29 +52,30 @@ const configSchema = z.object({
   REDIS_URL: z.string().optional(),
 });
 
-type Config = z.infer<typeof configSchema>;
-
 @Module({
   imports: [
     ConfigModule.forRoot({
-      validate: (config) => configSchema.parse(config),
+      validationSchema: configSchema, // validated after env + load
+      // or: validate: (config) => configSchema.parse(config),
     }),
   ],
 })
 export class AppModule {}
 ```
 
+`validationSchema` accepts a Zod schema; failures throw `Configuration validation failed: ...`. If both `validate` and `validationSchema` are given, `validate` runs first and Zod validates its result. `validationOptions`: `{ allowUnknown?, abortEarly? }`.
+
 ## Configuration Namespaces
 
 ```typescript
 // config/database.config.ts
-export default () => ({
-  database: {
-    host: process.env.DB_HOST || 'localhost',
-    port: parseInt(process.env.DB_PORT, 10) || 5432,
-    name: process.env.DB_NAME,
-  },
-});
+import { registerAs } from '@galaxy-stack/orbit-config';
+
+export default registerAs('database', () => ({
+  host: process.env.DB_HOST || 'localhost',
+  port: parseInt(process.env.DB_PORT, 10) || 5432,
+  name: process.env.DB_NAME,
+}));
 
 @Module({
   imports: [
@@ -86,6 +90,20 @@ export class AppModule {}
 const dbHost = this.config.get<string>('database.host');
 ```
 
+## Profiles
+
+```typescript
+ConfigModule.forRoot({
+  profile: 'production', // defaults to NODE_ENV/BUN_ENV or 'development'
+  profilePrefix: '.env',
+  profiles: {
+    production: {
+      load: [() => ({ logLevel: 'error' })],
+    },
+  },
+})
+```
+
 ## Environment Expansion
 
 ```bash
@@ -94,3 +112,5 @@ BASE_URL=https://api.example.com
 API_URL=${BASE_URL}/v1
 CALLBACK_URL=${BASE_URL}/auth/callback
 ```
+
+Enable `expandVariables: true` to resolve `${VAR}` references. When `envFilePath` is an array, later files override earlier ones; process/Bun environment variables are merged on top unless `ignoreEnvVars: true`. `ConfigModule.forFeature(factory)` registers an extra namespace; `registerAs` creates a namespaced factory.

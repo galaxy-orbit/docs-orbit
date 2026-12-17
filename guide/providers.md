@@ -105,20 +105,26 @@ export class UserModule {}
 One instance shared across the entire application:
 
 ```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+
 @Injectable()
 export class ConfigService {}
 ```
 
 ### Request Scope
 
-New instance per request:
+New instance per request scope (the container runs each request inside `container.runWithRequestScope(fn)`, with the request available through the `REQUEST` token):
 
 ```typescript
+import { Injectable, Inject, Scope, REQUEST } from '@galaxy-stack/orbit-core';
+
 @Injectable({ scope: Scope.REQUEST })
 export class RequestContextService {
   constructor(@Inject(REQUEST) private request: Request) {}
 }
 ```
+
+Outside a request scope, a `Scope.REQUEST` provider is created fresh on every resolve.
 
 ### Transient Scope
 
@@ -132,6 +138,8 @@ export class LoggerService {}
 ## Optional Dependencies
 
 ```typescript
+import { Injectable, Optional } from '@galaxy-stack/orbit-core';
+
 @Injectable()
 export class UserService {
   constructor(
@@ -141,6 +149,8 @@ export class UserService {
 ```
 
 ## Custom Injection Tokens
+
+`InjectionToken<T>` is a TypeScript type (`string | symbol | Type<T> | Abstract<T>`) — there is no `new InjectionToken()`. Use a string or `Symbol()`:
 
 ```typescript
 // tokens.ts
@@ -168,14 +178,4 @@ export class UserRepository {
 
 ## Circular Dependencies
 
-Use `forwardRef()` to handle circular dependencies:
-
-```typescript
-@Injectable()
-export class UserService {
-  constructor(
-    @Inject(forwardRef(() => PostService))
-    private postService: PostService
-  ) {}
-}
-```
+`forwardRef()` is resolved by the module scanner for **module imports**. At the provider level the container detects cycles and throws `Circular dependency detected: ...`; move shared logic to a factory provider or a third service instead of `@Inject(forwardRef(() => ...))` in the constructor.

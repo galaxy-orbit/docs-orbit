@@ -22,10 +22,11 @@ export class UserModule {}
 
 | Property | Description |
 |----------|-------------|
-| `imports` | List of modules to import |
+| `imports` | Modules to import (module class, `DynamicModule`, `forwardRef()`, or lazy factory `() => Module`) |
 | `controllers` | Controllers to be instantiated |
 | `providers` | Providers to be instantiated by the DI container |
-| `exports` | Providers to be available in other modules |
+| `exports` | Providers to expose to other modules (metadata — see limitations below) |
+| `global` | Marks the module global; equivalent to `@Global()` |
 
 ## Feature Modules
 
@@ -49,6 +50,8 @@ export class UserModule {}
 export class PostModule {}
 ```
 
+`ModuleScanner` registers all providers/controllers of every module in one shared container and does **not** isolate providers per module — `exports` mainly marks providers as public (and feeds global modules). Re-exporting a whole module (`exports: [CommonModule]`) is **not supported**; export individual providers (`exports: [CommonService]`).
+
 ## Root Module
 
 Every application has a root module:
@@ -67,15 +70,33 @@ export class AppModule {}
 
 ## Global Modules
 
-Use `global: true` to make providers available everywhere:
+A module is global when it is decorated with `@Global()`, declared with `@Module({ global: true })`, or returned as a `DynamicModule` with `global: true`. Providers of a global module are registered for the whole application (immediately during compile):
 
 ```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
+@Global()
 @Module({
   providers: [ConfigService],
   exports: [ConfigService],
-  global: true,
 })
 export class ConfigModule {}
+```
+
+Or with a dynamic module:
+
+```typescript
+@Module({})
+export class ConfigModule {
+  static forRoot(options: ConfigOptions = {}): DynamicModule {
+    return {
+      module: ConfigModule,
+      global: true,
+      providers: [ConfigService, { provide: CONFIG_OPTIONS, useValue: options }],
+      exports: [ConfigService],
+    };
+  }
+}
 ```
 
 ## Dynamic Modules
@@ -83,6 +104,8 @@ export class ConfigModule {}
 Create configurable modules:
 
 ```typescript
+import { Module, type DynamicModule } from '@galaxy-stack/orbit-core';
+
 @Module({})
 export class DatabaseModule {
   static forRoot(options: DatabaseOptions): DynamicModule {
@@ -104,19 +127,19 @@ export class DatabaseModule {
 
 ## Module Re-exporting
 
-Re-export imported modules:
+Re-exporting an imported module is not supported by the scanner; export its providers instead:
 
 ```typescript
 @Module({
   imports: [CommonModule],
-  exports: [CommonModule], // Re-export so importers can use CommonModule
+  exports: [CommonService], // not exports: [CommonModule]
 })
 export class CoreModule {}
 ```
 
 ## Forward References
 
-Handle circular dependencies:
+Handle circular dependencies between modules in `imports`:
 
 ```typescript
 import { forwardRef } from '@galaxy-stack/orbit-core';
@@ -126,3 +149,11 @@ import { forwardRef } from '@galaxy-stack/orbit-core';
 })
 export class UserModule {}
 ```
+
+`forwardRef()` is only handled by `ModuleScanner` in `imports`. For circular provider dependencies (constructors), the container does not support `forwardRef` — split the logic or use a factory/setter to break the cycle.
+
+## Global vs. Exports (Current Limitations)
+
+- Module encapsulation (exports-only visibility) is not enforced; every provider lives in one flat container.
+- `exports` entries that are modules are ignored (only provider tokens are meaningful).
+- Providers of a global module are registered app-wide, ahead of regular modules.

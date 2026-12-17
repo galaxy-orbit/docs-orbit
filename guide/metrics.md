@@ -4,55 +4,62 @@ Expose metrics for monitoring with `@galaxy-stack/orbit-observability`.
 
 ## Setup
 
-```typescript
-import { Module } from '@galaxy-stack/orbit-common';
-import { ObservabilityModule } from '@galaxy-stack/orbit-observability';
+`@galaxy-stack/orbit-observability` exports registries/metrics/logger as functions and classes; there is no `ObservabilityModule`. Register middleware and the metrics endpoint manually:
 
-@Module({
-  imports: [
-    ObservabilityModule.forRoot({
-      metrics: {
-        enabled: true,
-        path: '/metrics',
-        defaultLabels: {
-          app: 'my-service',
-          env: process.env.NODE_ENV,
-        },
-      },
-    }),
-  ],
-})
-export class AppModule {}
+```typescript
+import { BunFactory } from '@galaxy-stack/orbit-core';
+import {
+  metricsMiddleware,
+  createMetricsEndpoint,
+  globalRegistry,
+} from '@galaxy-stack/orbit-observability';
+
+const app = await BunFactory.create(AppModule);
+
+globalRegistry.setDefaultLabels({
+  app: 'my-service',
+  env: process.env.NODE_ENV ?? 'development',
+});
+
+app.use(metricsMiddleware());
+
+app.use(async (request, next) => {
+  if (new URL(request.url).pathname === '/metrics') {
+    return createMetricsEndpoint()();
+  }
+  return next();
+});
+
+await app.listen();
 ```
 
 ## Built-in Metrics
 
-Default metrics exposed:
+`metricsMiddleware()` increments these metrics in `globalRegistry`:
 
-- `http_requests_total` - Total HTTP requests
-- `http_request_duration_seconds` - Request duration histogram
-- `http_request_size_bytes` - Request size
-- `http_response_size_bytes` - Response size
-- `process_cpu_seconds_total` - CPU usage
-- `process_resident_memory_bytes` - Memory usage
+- `http_requests_total` (Counter, labels `method`, `path`, `status`) — total HTTP requests
+- `http_request_duration_seconds` (Histogram, labels `method`, `path`) — request duration
+- `http_active_connections` (Gauge) — active connections
+
+`createMetricsEndpoint(registry?)` returns an async function producing a `text/plain` Prometheus response (`registry.toPrometheusFormat()`).
 
 ## Custom Counters
 
+`MetricsRegistry` exposes `createCounter(options)`, `createGauge(options)`, `createHistogram(options)`, `get(name)`, `collect()`, `toPrometheusFormat()`, `reset()`, `setDefaultLabels(labels)`. You can inject `globalRegistry` by exporting it from a provider, or use it directly:
+
 ```typescript
-import { Injectable } from '@galaxy-stack/orbit-common';
-import { Counter, InjectMetrics } from '@galaxy-stack/orbit-observability';
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { MetricsRegistry, globalRegistry } from '@galaxy-stack/orbit-observability';
 
 @Injectable()
 export class OrdersService {
-  private ordersCounter: Counter;
+  private ordersCounter = globalRegistry.createCounter({
+    name: 'orders_total',
+    help: 'Total number of orders',
+    labels: ['status'],
+  });
 
-  constructor(@InjectMetrics() private metrics: MetricsService) {
-    this.ordersCounter = this.metrics.createCounter({
-      name: 'orders_total',
-      help: 'Total number of orders',
-      labelNames: ['status'],
-    });
-  }
+  constructor(private metrics: MetricsRegistry = globalRegistry) {}
 
   async createOrder(data: CreateOrderDto) {
     const order = await this.ordersRepo.create(data);
@@ -62,13 +69,27 @@ export class OrdersService {
 }
 ```
 
+For pure DI, register a provider in a module:
+
+```typescript
+@Module({
+  providers: [
+    { provide: MetricsRegistry, useValue: globalRegistry },
+  ],
+  exports: [MetricsRegistry],
+})
+export class MetricsModule {}
+```
+
+Then `constructor(private metrics: MetricsRegistry)` works. There is no `@InjectMetrics()` decorator or `MetricsService` — `MetricsRegistry` is the metrics manager class.
+
 ## Histograms
 
 ```typescript
 private responseTime = this.metrics.createHistogram({
   name: 'external_api_duration_seconds',
   help: 'External API call duration',
-  labelNames: ['endpoint'],
+  labels: ['endpoint'],
   buckets: [0.1, 0.5, 1, 2, 5],
 });
 
@@ -79,6 +100,8 @@ async callExternalApi() {
   return result;
 }
 ```
+
+`Histogram` exposes `observe(labels, value)` and `startTimer(labels)` (returns a stop function measuring seconds). `Counter` has `inc(labels?, value?)`; `Gauge` has `set(labels, value)`, `inc(labels?, value?)`, `dec(labels?, value?)`.
 
 ## Gauges
 
@@ -96,3 +119,10 @@ onDisconnect() {
   this.activeConnections.dec();
 }
 ```
+
+## Other Exports
+
+- `Metric`, `MetricOptions`, `MetricValue`, `MetricType`, `HistogramOptions`
+- `Counter`, `Gauge`, `Histogram`, `MetricsRegistry`, `globalRegistry`
+- `httpRequestsTotal`, `httpRequestDuration`, `activeConnections`
+- `metricsMiddleware`, `createMetricsEndpoint`

@@ -4,40 +4,49 @@ End-to-end testing with `@galaxy-stack/orbit-testing`.
 
 ## Setup
 
+`createE2EModule(AppModule, options?)` creates an `E2ETestingModule` that starts the real Orbit application on a port (`start()`, `stop()`). There is no `E2ETestingModule.create()` or `getHttpAgent()`: use `request(app)`/`SupertestAgent` or the `get/post/...` methods on the module:
+
 ```typescript
-import { E2ETestingModule, SupertestAgent } from '@galaxy-stack/orbit-testing';
+import {
+  createE2EModule,
+  e2eTest,
+  request,
+  type E2ETestingModule,
+  type SupertestAgent,
+} from '@galaxy-stack/orbit-testing';
 import { AppModule } from '../src/app.module';
 
 describe('Users API (e2e)', () => {
-  let app: E2ETestingModule;
+  const app = createE2EModule(AppModule, { port: 3333 });
   let agent: SupertestAgent;
 
   beforeAll(async () => {
-    app = await E2ETestingModule.create(AppModule);
-    agent = app.getHttpAgent();
+    await app.start();
+    agent = request(app);
   });
 
   afterAll(async () => {
-    await app.close();
+    await app.stop();
+  });
+
+  it('GET /users', async () => {
+    const res = await app.get('/users');
+    res.expect(200);
+    const body = await res.json();
+    expect(Array.isArray(body)).toBe(true);
   });
 });
 ```
 
+`e2eTest(AppModule, { port?, timeout? })` returns `{ app, beforeAll, afterAll }` for direct use in test runner hooks.
+
 ## HTTP Testing
 
+`E2ETestingModule` has `get`, `post`, `put`, `patch`, `delete`, `request(method, path, options?)` returning `E2EResponse` with `status`, `ok`, `headers`, `json()`, `text()`, `expect(status)`, `expectJson(expected)`, `expectHeader(name, value)`.
+
+`request(app)` returns a `SupertestAgent` with `.get/.post/...`, `.set(name, value)`, `.send(body)`, `.expect(status, body?)`:
+
 ```typescript
-describe('GET /users', () => {
-  it('should return users list', async () => {
-    const response = await agent
-      .get('/users')
-      .expect(200);
-
-    expect(response.body).toBeInstanceOf(Array);
-    expect(response.body[0]).toHaveProperty('id');
-    expect(response.body[0]).toHaveProperty('name');
-  });
-});
-
 describe('POST /users', () => {
   it('should create a user', async () => {
     const response = await agent
@@ -68,7 +77,7 @@ describe('Protected Routes', () => {
     const response = await agent
       .post('/auth/login')
       .send({ email: 'admin@example.com', password: 'password' });
-    
+
     authToken = response.body.accessToken;
   });
 
@@ -89,34 +98,60 @@ describe('Protected Routes', () => {
 
 ## Database Seeding
 
+`E2ETestingModule.getService(token)` resolves a provider from the running app (via `getContainer().resolve`) and rejects if called before `start()`:
+
 ```typescript
-beforeEach(async () => {
-  await app.getService(DatabaseService).reset();
-  await app.getService(SeederService).seed();
+beforeAll(async () => {
+  await app.start();
+  const seeder = await app.getService(SeederService);
+  await seeder.seed();
 });
 ```
+
+`OrbitApplication` itself has `getContainer()` (not `getService`); `E2ETestingModule.getService` falls back to `getContainer().resolve(token)`.
 
 ## Scenario Testing
 
+`runScenario(app, { name, steps })` takes the `E2ETestingModule` as `app` and a scenario object:
+
 ```typescript
-import { runScenario } from '@galaxy-stack/orbit-testing';
+import { e2eTest, runScenario } from '@galaxy-stack/orbit-testing';
 
-runScenario('User Registration Flow', async ({ agent }) => {
-  const user = await agent.post('/auth/register').send({
-    name: 'Test User',
-    email: 'test@example.com',
-    password: 'password123',
+const { app, beforeAll, afterAll } = e2eTest(AppModule, { port: 3334 });
+
+beforeAll();
+afterAll();
+
+it('User Registration Flow', async () => {
+  await runScenario(app, {
+    name: 'User Registration Flow',
+    steps: [
+      {
+        name: 'Register',
+        request: {
+          method: 'POST',
+          path: '/auth/register',
+          body: { name: 'Test User', email: 'test@example.com', password: 'password123' },
+        },
+        expect: { status: 201 },
+      },
+      {
+        name: 'Login',
+        request: {
+          method: 'POST',
+          path: '/auth/login',
+          body: { email: 'test@example.com', password: 'password123' },
+        },
+        expect: { status: 200 },
+      },
+    ],
   });
-
-  const login = await agent.post('/auth/login').send({
-    email: 'test@example.com',
-    password: 'password123',
-  });
-
-  const profile = await agent
-    .get('/users/me')
-    .set('Authorization', `Bearer ${login.body.token}`);
-
-  expect(profile.body.email).toBe('test@example.com');
 });
 ```
+
+`runScenario` does not pass an agent/context to a callback; each step has `request: { method, path, body?, headers? }` and `expect: { status, body?, headers? }` (`body` matches key by key).
+
+## Notes
+
+- `E2ETestingModule` uses `BunFactory.create(module)` by default; replace it with `createE2EModuleWithFactory(module, factory, options?)` or `app.setFactory(factory)`.
+- Each `start()` boots `Bun.serve` on the configured port; remember `stop()` in `afterAll`.

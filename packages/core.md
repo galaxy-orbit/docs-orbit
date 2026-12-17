@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-core
 
-The core package provides the foundation for Orbit applications.
+The core package provides the foundation for Orbit applications: the DI container, module system, router, execution pipeline, application factory and shared decorators (re-exported from `@galaxy-stack/orbit-common`).
 
 ## Installation
 
@@ -8,20 +8,13 @@ The core package provides the foundation for Orbit applications.
 bun add @galaxy-stack/orbit-core reflect-metadata
 ```
 
-## Features
-
-- **BunFactory**: Application bootstrap factory
-- **Module System**: @Module decorator with imports/exports
-- **Controllers**: HTTP request handlers
-- **Providers**: Dependency injection
-- **Decorators**: Route, parameter, and lifecycle decorators
-- **Request Pipeline**: Guards, Pipes, Interceptors, Filters
+`@galaxy-stack/orbit-core` imports `reflect-metadata` at load time, but load it at your entry point too so decorator metadata is emitted before any class is defined.
 
 ## Basic Usage
 
 ```typescript
 import 'reflect-metadata';
-import { BunFactory, Module, Controller, Get, Injectable } from '@galaxy-stack/orbit-core';
+import { OrbitFactory, Module, Controller, Get, Injectable } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 class AppService {
@@ -46,142 +39,132 @@ class AppController {
 })
 class AppModule {}
 
-const app = await BunFactory.create(AppModule);
+const app = await OrbitFactory.create(AppModule);
 await app.listen(3000);
 ```
+
+`BunFactory` is an alias of `OrbitFactory`; `GalaxyFactory` is a deprecated alias.
+
+## Application API (`OrbitApplication`)
+
+`OrbitFactory.create(rootModule, options?)` compiles the module graph, resolves controllers, builds routes, collects `APP_*` enhancers and returns an `OrbitApplication`.
+
+`OrbitApplicationOptions`: `{ port?, hostname?, logger?: boolean | Console, cors?: boolean | CorsOptions, security?: boolean | SecureHeaderOptions, render?: RenderHook }`.
+
+| Member | Description |
+|---|---|
+| `listen(port?)` | Start `Bun.serve`. Defaults to `options.port` (or 3000); installs graceful shutdown listeners and runs `OnModuleInit` / `OnApplicationBootstrap` hooks |
+| `close(signal?)` | Stop the server, run `BeforeApplicationShutdown`, `OnApplicationShutdown`, `OnModuleDestroy`, then `onShutdown` callbacks |
+| `use(middleware, options?)` | Add fetch middleware `(request, next) => Response`. Optional `{ forRoutes?: string[], exclude?: string[] }` (leading `/` paths) |
+| `enableCors(options?)` | Append CORS middleware |
+| `useStaticAssets(options)` | Serve static files (`Partial<StaticServeOptions>`: `root`, `prefix?`, `index?`, `dotFiles?`, `maxAge?`, `immutable?`, `etag?`, `lastModified?`, `cacheMaxSize?`, `cacheTtl?`) |
+| `useGlobalGuards(...items)` | Append global guards (classes or instances, arrays accepted) |
+| `useGlobalPipes(...items)` | Append global pipes |
+| `useGlobalInterceptors(...items)` | Append global interceptors |
+| `useGlobalFilters(...items)` | Append global filters |
+| `getGlobalEnhancers()` | Snapshot `{ tokens, instances: { guards, pipes, interceptors, filters } }` |
+| `onShutdown(callback)` | Register a shutdown callback `(signal?) => void` |
+| `enableShutdownHooks()` | NestJS-compat no-op — `listen()` always installs graceful shutdown |
+| `getContainer()` | The DI `Container` (resolve providers with `await app.getContainer().resolve(Token)`) |
+| `getRoutes()` | `RouteDefinition[]`: `{ path, method, controller, methodName, handler }` |
+| `setRoutes(routes)`, `setModules(modules)`, `setMiddlewareConfigurations(configs)` | Used by devtools / tests |
+| `getServer()` | Underlying `Bun.serve` server (or `null`) |
+| `port` | Bound port (after `listen()`) |
+
+There is **no** `app.getService()`, `app.getUrl()`, `app.enableVersioning()` or `BunFactory.createMicroservice()`. Microservices use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`; resolve services through `app.getContainer().resolve(Token)`.
 
 ## Module Decorator
 
 ```typescript
 @Module({
-  imports: [],      // Other modules to import
+  imports: [],      // Module classes, DynamicModule, forwardRef(), or lazy () => Module
   controllers: [],  // HTTP controllers
-  providers: [],    // Injectable services
-  exports: [],      // Providers to share
+  providers: [],    // Injectable services / providers
+  exports: [],      // Shared providers (metadata; container is flat)
+  global: true,     // Register providers globally (same as @Global())
 })
+export class AppModule {}
 ```
 
-## Controller Decorators
+## Decorators
 
-```typescript
-@Controller('prefix')
-class MyController {
-  @Get('path')
-  @Post('path')
-  @Put('path')
-  @Patch('path')
-  @Delete('path')
-  @Options('path')
-  @Head('path')
-  @All('path')
-}
-```
+Core exports route, parameter, injectable, module, pipeline, versioning and transform decorators. Shared ones are re-exported from `@galaxy-stack/orbit-common`:
 
-## Parameter Decorators
+- **Module / DI**: `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `Scope`
+- **Controllers & routes**: `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, `Head`, `All`, `HttpCode`, `Header`, `Redirect`, `Render`, `Version`
+- **Parameters**: `Param`, `Query`, `Body`, `Headers`, `Req`/`Request`, `Res`/`Response`, `Ip`, `Session`, `HostParam`, `UploadedFile`, `UploadedFiles`, `createParamDecorator`
+- **Pipeline**: `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`, `SetMetadata`
+- **Transforms**: `Transform`, `Trim`, `ToInt`, `ToFloat`, `ToNumber`, `ToBoolean`, `ToDate`, `ToLowerCase`, `ToUpperCase`, `ToArray`, `DefaultValue`, `applyTransforms`
+- **Global enhancer tokens**: `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `APP_ENHANCER_TOKENS`, `CACHE_MANAGER`, `REQUEST`
 
-```typescript
-@Get(':id')
-findOne(
-  @Param('id') id: string,
-  @Query('filter') filter: string,
-  @Body() body: any,
-  @Headers('authorization') auth: string,
-  @Req() request: Request,
-  @Res() response: Response,
-) {}
-```
+## Container
 
-## Injectable Scopes
+`Container` manages provider registration and resolution:
 
-```typescript
-import { Scope } from '@galaxy-stack/orbit-core';
+- `register(provider)`, `registerMany(providers)`, `has(token)`
+- `resolve<T>(token)` (async) and `get<T>(token)` (sync, returns resolved instance or `undefined`)
+- `clear()`, `getAllInstances()` (async — resolves every provider)
+- Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`
+- `providersMap` — registered providers (`Map<InjectionToken, InstanceWrapper>`)
 
-@Injectable()                          // Singleton (default)
-@Injectable({ scope: Scope.REQUEST })  // Per request
-@Injectable({ scope: Scope.TRANSIENT }) // New instance each injection
-```
+Resolution rules: constructor injection via `design:paramtypes` + `@Inject` overrides, scopes `DEFAULT`/`REQUEST`/`TRANSIENT` with scope bubbling (a `DEFAULT` provider depending on a `REQUEST` provider becomes request-scoped), async factory providers, and `Circular dependency detected` errors. Module encapsulation is not enforced — all modules share one container; `exports` is metadata only. `forwardRef()` is supported for module `imports` only.
 
-## Pipeline
+## Pipeline Order
 
-```typescript
-@UseGuards(AuthGuard)
-@UsePipes(ValidationPipe)
-@UseInterceptors(LoggingInterceptor)
-@UseFilters(HttpExceptionFilter)
-@Controller()
-class MyController {}
-```
+1. Middleware: CORS (from `create` options) → module `NestModule.configure()` middleware → `app.use()` middleware
+2. Guards: global (`APP_GUARD` then `useGlobalGuards`) → controller → method
+3. Interceptors: global → controller → method → handler (outermost first)
+4. Pipes: global → controller → method → inline
+5. Handler executes
+6. Exception filters when anything throws: global → controller → method; `@Catch(...types)` honoured
 
-## Lifecycle Hooks
+Inside interceptor/pipes/guards, contracts are Promise-based: `OrbitInterceptor` (alias `NestInterceptor`/`GalaxyInterceptor`) returns `Promise<T> | T`; `ExecutionContext` exposes `switchToHttp()`, `getArgs()`, `getType()`, `getHandler()`, `getClass()`, `getNext()`.
 
-```typescript
-@Injectable()
-class MyService implements OnModuleInit, OnModuleDestroy {
-  onModuleInit() {
-    console.log('Module initialized');
-  }
+`RequestHandler` creates an `OrbitResponse` controller for every request and passes it to the pipeline, so `context.getResponse()` is never `null` — guards/interceptors/filters can call `setHeader(name, value)` / `header(name, value)`, and buffered headers are merged into the final `Response` (including guard rejections, thrown exceptions and filter responses). The handler receives the controller as an argument only when it declares `@Res()`; returning `undefined` from such a handler sends the buffered response (or `204`), while returning a `Response` or value wins.
 
-  onModuleDestroy() {
-    console.log('Module destroyed');
-  }
-}
-```
+## Resilience, Cluster & Lifecycle Helpers
 
-## API Reference
-
-### BunFactory
-
-```typescript
-BunFactory.create(AppModule)           // Create HTTP app
-BunFactory.create(AppModule, options)  // With options
-BunFactory.createMicroservice(AppModule, transport)
-```
-
-### BunApplication
-
-```typescript
-app.listen(port)              // Start server
-app.use(middleware)           // Add global middleware
-app.useGlobalGuards(guard)    // Add global guards
-app.useGlobalPipes(pipe)      // Add global pipes
-app.useGlobalInterceptors(interceptor)
-app.useGlobalFilters(filter)
-app.getUrl()                  // Get server URL
-app.close()                   // Shutdown
-```
+- **Circuit breaker**: `CircuitBreaker`, `CircuitBreakerRegistry`, `circuitBreakerRegistry`, `circuitBreaker(action, options?)`, `withCircuitBreaker(name, action, options?)` (returns `() => Promise<T>`), `CircuitOpenError`, `CircuitTimeoutError`
+- **Timeout**: `timeout(options?: TimeoutOptions)` (returns `TimeoutMiddleware`; options `{ timeout?, message?, statusCode?, onTimeout? }`), `createTimeoutHandler(ms, handler)`, `TimeoutMiddleware`, `RequestTimeoutError`
+- **Cluster**: `ClusterManager`, `isPrimaryProcess()`, `isWorkerProcess()`, `notifyReady()`, `onShutdown()`
+- **Graceful shutdown**: `GracefulShutdownManager`, `getGracefulShutdownManager()`, `gracefulShutdown()`
+- **Telemetry**: `onRequestTelemetry(listener)` (returns unsubscribe), `emitRequestTelemetry`
+- **Config re-exports**: `ConfigModule`, `ConfigService`, `registerAs`, `CONFIG_OPTIONS`, `CONFIGURATION_TOKEN`, `CONFIGURATION_SERVICE_TOKEN`
+- **Validation re-exports**: `ValidationPipe`, `ZodValidationPipe`, `createZodDto`, `TrimPipe`, `Parse*Pipe`, `DefaultValuePipe`
+- **Versioning**: `VersioningManager`, `versioningManager`, `VersioningType`, `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL` (standalone — not wired into the router)
 
 ## Exports
 
 ```typescript
+// Factory & application
+export { OrbitFactory, BunFactory, GalaxyFactory, OrbitApplication, RequestHandler, RouteExplorer, RouteDefinition, OrbitResponse };
+
+// Core classes
+export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry };
+export { CircuitBreaker, CircuitBreakerRegistry, circuitBreakerRegistry, CircuitOpenError, CircuitTimeoutError };
+export { ClusterManager, GracefulShutdownManager };
+export { VersioningManager, versioningManager };
+
 // Decorators
 export {
-  Module,
-  Controller,
-  Injectable,
-  Inject,
-  Optional,
+  Module, Global, Controller, Injectable, Inject, Optional,
   Get, Post, Put, Patch, Delete, Options, Head, All,
-  Param, Query, Body, Headers, Req, Res,
-  UseGuards, UsePipes, UseInterceptors, UseFilters,
-  SetMetadata,
+  HttpCode, Header, Redirect, Render,
+  Param, Query, Body, Headers, Req, Request, Res, Response, Ip, Session, HostParam,
+  UploadedFile, UploadedFiles, createParamDecorator,
+  UseGuards, UsePipes, UseInterceptors, UseFilters, Catch, SetMetadata,
+  Transform, Trim, ToInt, ToFloat, ToNumber, ToBoolean, ToDate, ToLowerCase, ToUpperCase, ToArray, DefaultValue, applyTransforms,
   Version,
 };
 
-// Interfaces
+// Tokens & interfaces
 export {
-  OnModuleInit,
-  OnModuleDestroy,
-  OnApplicationBootstrap,
-  OnApplicationShutdown,
-  CanActivate,
-  PipeTransform,
-  NestInterceptor,
-  ExceptionFilter,
+  APP_GUARD, APP_PIPE, APP_INTERCEPTOR, APP_FILTER, APP_ENHANCER_TOKENS, CACHE_MANAGER, REQUEST,
+  Scope, RequestMethod, VersioningType, VERSION_METADATA, VERSION_NEUTRAL,
+  OnModuleInit, OnModuleDestroy, OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown,
+  CanActivate, PipeTransform, OrbitInterceptor, GalaxyInterceptor, NestInterceptor, CallHandler,
+  ExceptionFilter, ExecutionContext, ArgumentsHost, ArgumentMetadata, Middleware, MiddlewareFunction, NestModule, MiddlewareConsumer,
 };
-
-// Classes
-export { BunFactory, Logger };
-
-// Enums
-export { Scope, RequestMethod };
 ```
+
+See [API Reference](/api/decorators) for full decorator semantics and [Guides](/guide/introduction) for usage patterns.

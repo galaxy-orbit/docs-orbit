@@ -30,6 +30,12 @@ SwaggerModule.setup('api-docs', app, document);
 await app.listen(3000);
 ```
 
+`SwaggerModule.createDocument(app, config, options?)` reads controllers from `app.getRoutes()` (or `app.getControllers()`, `app.controllers`, or the container). Pass `{ include: [UsersController] }` to document a subset explicitly, or `{ extraModels: [UserDto] }` to register schemas outside the route scan.
+
+`SwaggerModule.setup(path, app, document, options?)` serves the UI at `path` and the JSON document at `options.jsonDocumentUrl ?? path + '/json'`. `OrbitApplication` has no `app.get(route, handler)`, so it mounts a path-matching fetch middleware via `app.use(...)` (the `app.get` branch only applies to Nest-style apps). Register it before any catch-all middleware; call `setup()` after all other `app.use()` middleware that should run first. `options`: `{ path?, useGlobalPrefix?, jsonDocumentUrl?, yamlDocumentUrl?, swaggerUiEnabled? }`.
+
+Access docs at: `http://localhost:3000/api-docs`
+
 ## Decorators
 
 ```typescript
@@ -55,6 +61,8 @@ export class UsersController {
   }
 }
 ```
+
+Available decorators: `ApiTags`, `ApiOperation`, `ApiResponse`, `ApiBody`, `ApiParam`, `ApiQuery`, `ApiProperty`, `ApiPropertyOptional`, `ApiBearerAuth`, `ApiSecurity`, `ApiExcludeController`, `ApiExcludeEndpoint`, `ApiOkResponse`, `ApiCreatedResponse`, `ApiBadRequestResponse`, `ApiUnauthorizedResponse`, `ApiForbiddenResponse`, `ApiNotFoundResponse`, `ApiInternalServerErrorResponse`.
 
 ## DTO Documentation
 
@@ -90,8 +98,8 @@ export class AdminController {}
 
 ```typescript
 @Get(':id')
-@ApiResponse({ 
-  status: 200, 
+@ApiResponse({
+  status: 200,
   description: 'User found',
   type: UserDto,
 })
@@ -101,4 +109,20 @@ findOne(@Param('id') id: number) {
 }
 ```
 
-Access docs at: `http://localhost:3000/api-docs`
+## Exports
+
+```typescript
+export {
+  SwaggerModule,
+  SwaggerExplorer,
+  DocumentBuilder,
+  // decorators
+  ApiTags, ApiOperation, ApiResponse, ApiBody, ApiParam, ApiQuery,
+  ApiProperty, ApiPropertyOptional, ApiBearerAuth, ApiSecurity,
+  ApiExcludeController, ApiExcludeEndpoint, ApiOkResponse, ApiCreatedResponse,
+  ApiBadRequestResponse, ApiUnauthorizedResponse, ApiForbiddenResponse,
+  ApiNotFoundResponse, ApiInternalServerErrorResponse,
+  // types
+  type OpenAPIDocument, type SwaggerDocumentOptions, type SwaggerModuleOptions,
+};
+```

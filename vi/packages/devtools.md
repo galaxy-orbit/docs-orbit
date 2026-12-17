@@ -31,6 +31,14 @@ devtools.setRoutes([
   { method: 'POST', path: '/users', controller: 'UserController', handler: 'create' },
 ]);
 
+// Hoặc map route của OrbitApplication's routes (RouteDefinition → RouteInfo):
+devtools.setRoutes(app.getRoutes().map((r) => ({
+  method: r.method,
+  path: r.path,
+  controller: r.controller.name,
+  handler: r.methodName,
+})));
+
 devtools.setProviders([
   { name: 'UserService', scope: 'singleton', dependencies: ['UserRepository'], module: 'UserModule' },
   { name: 'UserRepository', scope: 'singleton', dependencies: [], module: 'UserModule' },
@@ -52,10 +60,16 @@ setInterval(() => {
   });
 }, 1000);
 
-// Gắn bộ xử lý
-app.get('/__devtools', devtools.createHandler());
-app.get('/__devtools/api/data', devtools.createHandler());
+// Gắn dashboard + API dưới tiền tố đã cấu hình (middleware kiểu fetch)
+app.use(async (request, next) => {
+  if (new URL(request.url).pathname.startsWith('/__devtools')) {
+    return devtools.createHandler()(request);
+  }
+  return next();
+});
 ```
+
+Chỉ gắn một lần cho cả tiền tố — `createHandler()` phục vụ HTML dashboard tại `config.path` và các endpoint JSON/SSE dưới `config.path + '/api/*'` (`/api/data`, `/api/modules`, `/api/requests`, `/api/errors`, `/api/logs`, `/api/logs/stream`, `/api/topology`, `/api/event-bus`, `/api/schema`, `/api/graphql/schema-graph`). Tùy chọn `port` chỉ là metadata — dashboard được phục vụ bởi server của app Orbit, không mở listener riêng. `auth: { enabled: true, username, password }` bật HTTP Basic auth (401 + `WWW-Authenticate`) cho mọi request dashboard/API.
 
 ### Tính năng bảng điều khiển
 
@@ -184,10 +198,17 @@ export {
   DevtoolsDashboard,
   createDevtools,
   DashboardConfig,
+  DashboardData,
   RouteInfo,
   ProviderInfo,
   ModuleInfo,
   MetricsSnapshot,
+  RouteStat,
+  StatusCounts,
+  ErrorGroup,
+  Topology,
+  TopologyNode,
+  TopologyEdge,
 
   // Lỗi
   formatError,

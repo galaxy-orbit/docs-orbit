@@ -1,13 +1,13 @@
 # Controller Decorators
 
-Decorators for defining controllers and their metadata.
+Decorators for defining controllers and their metadata. All of them are exported from both `@galaxy-stack/orbit-core` and `@galaxy-stack/orbit-common`.
 
 ## @Controller
 
-Mark a class as a controller with optional route prefix.
+Mark a class as a controller with an optional route prefix and Host metadata.
 
 ```typescript
-import { Controller } from '@galaxy-stack/orbit-common';
+import { Controller } from '@galaxy-stack/orbit-core';
 
 @Controller()
 export class AppController {}
@@ -23,17 +23,17 @@ export class ApiUsersController {}
 
 | Option | Type | Description |
 |--------|------|-------------|
-| `path` | string | Route prefix |
-| `host` | string | Host header matching |
-| `scope` | Scope | Request scope |
-| `version` | string | API version |
+| `path` | string | Route prefix (optional) |
+| `host` | string \| string[] | Host header metadata. Stored via `Reflector.getControllerHost()`; the router does **not** filter routes by Host yet — enforce it in a guard/middleware or use `@HostParam()`. |
+
+`@Controller` has no `scope` or `version` options. Request-scoped controllers follow the scope of their dependencies (see [Dependency Injection](/guide/dependency-injection)); API versions are declared with `@Version()`.
 
 ## @UseGuards
 
-Apply guards to controller or method.
+Apply guards to a controller or method. All guards must allow the request; they run in order global → controller → method.
 
 ```typescript
-import { UseGuards } from '@galaxy-stack/orbit-common';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
 import { AuthGuard } from './auth.guard';
 
 @Controller('users')
@@ -50,10 +50,10 @@ export class PostsController {
 
 ## @UseInterceptors
 
-Apply interceptors to controller or method.
+Apply interceptors to a controller or method. Interceptors are promise-based (`next.handle(): Promise<T>`).
 
 ```typescript
-import { UseInterceptors } from '@galaxy-stack/orbit-common';
+import { Controller, UseInterceptors } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @UseInterceptors(LoggingInterceptor, TransformInterceptor)
@@ -62,22 +62,23 @@ export class UsersController {}
 
 ## @UsePipes
 
-Apply pipes to controller or method.
+Apply pipes to a controller or method. Pipes run for every parameter of every route in scope, so use the `scope` option of `ValidationPipe`/`ZodValidationPipe` when a handler mixes `@Param`, `@Query` and `@Body`.
 
 ```typescript
-import { UsePipes, ValidationPipe } from '@galaxy-stack/orbit-common';
+import { Controller, UsePipes } from '@galaxy-stack/orbit-core';
+import { ValidationPipe } from '@galaxy-stack/orbit-validation';
 
 @Controller('users')
-@UsePipes(new ValidationPipe({ transform: true }))
+@UsePipes(new ValidationPipe({ transform: true, scope: 'body' }))
 export class UsersController {}
 ```
 
 ## @UseFilters
 
-Apply exception filters.
+Apply exception filters. Filters decorated with `@Catch(...types)` only handle matching errors.
 
 ```typescript
-import { UseFilters } from '@galaxy-stack/orbit-common';
+import { Controller, UseFilters } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @UseFilters(HttpExceptionFilter)
@@ -86,16 +87,28 @@ export class UsersController {}
 
 ## @Version
 
-Set API version for controller.
+Declare the API version(s) a controller or route handles. `@Version` stores `VERSION_METADATA` metadata read by `@galaxy-stack/orbit-core`'s `VersioningManager`. It does not register routes by itself — see [API Versioning](/guide/versioning).
 
 ```typescript
-import { Controller, Version } from '@galaxy-stack/orbit-common';
+import { Controller, Version, VERSION_NEUTRAL } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @Version('1')
 export class UsersV1Controller {}
 
-@Controller('users')
-@Version('2')
-export class UsersV2Controller {}
+@Controller('health')
+@Version(VERSION_NEUTRAL)
+export class HealthController {}
+```
+
+## @Global
+
+Marks a module class as global, equivalent to `@Module({ global: true })`. Providers of a global module are registered for the whole application.
+
+```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
+@Global()
+@Module({ providers: [ConfigService], exports: [ConfigService] })
+export class ConfigModule {}
 ```

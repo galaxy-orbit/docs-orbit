@@ -10,18 +10,18 @@ bun add @galaxy-stack/orbit-microservices @galaxy-stack/orbit-microservices-nats
 
 ## Tính năng
 
-- Giao thức văn bản NATS hoàn chỉnh
+- Giao thức văn bản NATS hoàn chỉnh (`NatsProtocolParser`, `NatsProtocolEncoder`)
 - Nhóm hàng đợi để cân bằng tải
-- Khớp chủ đề ký tự đại diện (`*`, `>`)
-- Mẫu yêu cầu/phản hồi
+- Khớp chủ đề ký tự đại diện (`*`, `>`) qua `matchSubject(pattern, subject)`
+- Mẫu yêu cầu/phản hồi với INBOX subject và pub/sub sự kiện
 
 ## Máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-nats';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.NATS,
   options: {
     servers: ['nats://localhost:4222'],
@@ -29,12 +29,17 @@ const app = await BunFactory.createMicroservice(AppModule, {
   },
 });
 
-await app.listen();
+server.addHandler('orders.create', async (data: any) => ({ orderId: Date.now(), ...data }));
+await server.listen();
 ```
 
-## Khách hàng
+## Client
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-nats';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -49,27 +54,49 @@ await app.listen();
   ],
 })
 export class AppModule {}
+
+// Hoặc khởi tạo trực tiếp lớp client:
+import { NatsClient } from '@galaxy-stack/orbit-microservices-nats';
+const client = new NatsClient({ servers: ['nats://localhost:4222'] });
+const order = await client.send('orders.create', { productId: 1, quantity: 2 });
 ```
 
-## Đăng ký ký tự đại diện
+## Đăng ký wildcard
+
+`addHandler` / `@MessagePattern` hỗ trợ wildcard kiểu NATS: `*` khớp một token và `>` khớp phần còn lại của subject:
 
 ```typescript
-@MessagePattern('orders.*')
-handleOrderEvents(@Payload() data: any) {
-  // Khớp: orders.created, orders.updated, orders.deleted
-}
+import { MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
 
-@MessagePattern('events.>')
-handleAllEvents(@Payload() data: any) {
-  // Khớp: events.user.created, events.order.shipped, v.v.
+export class OrderController {
+  @MessagePattern('orders.*')
+  handleOrderEvents(data: any) {
+    // Khớp: orders.created, orders.updated, orders.deleted
+  }
+
+  @MessagePattern('events.>')
+  handleAllEvents(data: any) {
+    // Khớp: events.user.created, events.order.shipped, ...
+  }
 }
 ```
 
 ## Tùy chọn
 
-| Tùy chọn | Loại | Mặc định | Mô tả |
-|--------|------|---------|-------------|
-| `servers` | string[] | `['nats://localhost:4222']` | Máy chủ NATS |
-| `queue` | string | - | Tên nhóm hàng đợi |
-| `maxReconnectAttempts` | number | `10` | Số lần tái kết nối tối đa |
-| `reconnectTimeWait` | number | `2000` | Thời gian chờ giữa các lần tái kết nối |
+`NatsServerOptions` / `NatsClientOptions` (kế thừa `NatsConnectionOptions`):
+
+| Tùy chọn | Kiểu | Mặc định | Mô tả |
+|----------|------|----------|-------|
+| `servers` | string[] | `['nats://localhost:4222']` | Các server NATS |
+| `host` / `port` | string / number | `'localhost'` / `4222` | Thay thế `servers` cho một server |
+| `user` / `pass` / `token` | string | - | Thông tin xác thực |
+| `queue` | string | `'orbit-workers'` | Tên nhóm hàng đợi (server) |
+| `maxReconnectAttempts` | number | `10` | Số lần thử kết nối lại tối đa |
+| `reconnectTimeWait` | number | `2000` | Thời gian chờ giữa các lần kết nối lại (ms) |
+| `reconnectJitter` | number | - | Độ nhiễu kết nối lại (ms) |
+| `pingInterval` / `maxPingOut` | number | - | Thiết lập ping keep-alive |
+| `name` | string | - | Tên kết nối |
+| `noEcho` | boolean | - | Tắt echo |
+| `serializer` / `deserializer` | function | JSON | Codec payload tùy chỉnh |
+
+Xuất khẩu thêm: `NatsConnection`, `NatsProtocolParser`, `NatsProtocolEncoder`, `matchSubject` và các kiểu giao thức.

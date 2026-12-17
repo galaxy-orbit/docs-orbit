@@ -30,6 +30,12 @@ SwaggerModule.setup('api-docs', app, document);
 await app.listen(3000);
 ```
 
+`SwaggerModule.createDocument(app, config, options?)` đọc controller từ `app.getRoutes()` (hoặc `app.getControllers()`, `app.controllers`, hoặc container). Truyền `{ include: [UsersController] }` để tài liệu hoá tập con cụ thể, hoặc `{ extraModels: [UserDto] }` để đăng ký schema ngoài phạm vi route.
+
+`SwaggerModule.setup(path, app, document, options?)` phục vụ UI tại `path` và tài liệu JSON tại `options.jsonDocumentUrl ?? path + '/json'`. Nếu app có `app.get(route, handler)` kiểu Nest (OrbitApplication), nó đăng ký trực tiếp hai route; nếu không, nó gắn middleware fetch khớp đường dẫn qua `app.use(...)`. `options`: `{ path?, useGlobalPrefix?, jsonDocumentUrl?, yamlDocumentUrl?, swaggerUiEnabled? }`.
+
+Truy cập tài liệu tại: `http://localhost:3000/api-docs`
+
 ## Decorator
 
 ```typescript
@@ -55,6 +61,8 @@ export class UsersController {
   }
 }
 ```
+
+Decorator có sẵn: `ApiTags`, `ApiOperation`, `ApiResponse`, `ApiBody`, `ApiParam`, `ApiQuery`, `ApiProperty`, `ApiPropertyOptional`, `ApiBearerAuth`, `ApiSecurity`, `ApiExcludeController`, `ApiExcludeEndpoint`, `ApiOkResponse`, `ApiCreatedResponse`, `ApiBadRequestResponse`, `ApiUnauthorizedResponse`, `ApiForbiddenResponse`, `ApiNotFoundResponse`, `ApiInternalServerErrorResponse`.
 
 ## Tài liệu DTO
 
@@ -90,8 +98,8 @@ export class AdminController {}
 
 ```typescript
 @Get(':id')
-@ApiResponse({ 
-  status: 200, 
+@ApiResponse({
+  status: 200,
   description: 'Người dùng được tìm thấy',
   type: UserDto,
 })
@@ -101,4 +109,20 @@ findOne(@Param('id') id: number) {
 }
 ```
 
-Truy cập tài liệu tại: `http://localhost:3000/api-docs`
+## Xuất khẩu
+
+```typescript
+export {
+  SwaggerModule,
+  SwaggerExplorer,
+  DocumentBuilder,
+  // decorators
+  ApiTags, ApiOperation, ApiResponse, ApiBody, ApiParam, ApiQuery,
+  ApiProperty, ApiPropertyOptional, ApiBearerAuth, ApiSecurity,
+  ApiExcludeController, ApiExcludeEndpoint, ApiOkResponse, ApiCreatedResponse,
+  ApiBadRequestResponse, ApiUnauthorizedResponse, ApiForbiddenResponse,
+  ApiNotFoundResponse, ApiInternalServerErrorResponse,
+  // types
+  type OpenAPIDocument, type SwaggerDocumentOptions, type SwaggerModuleOptions,
+};
+```

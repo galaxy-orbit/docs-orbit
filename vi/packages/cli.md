@@ -1,203 +1,166 @@
-# orbit
+# @galaxy-stack/orbit-cli
 
-Công cụ dòng lệnh để tạo khung và tạo mã.
+Công cụ dòng lệnh để tạo dự án, sinh mã, bọc lệnh dev/build/test và di chuyển NestJS.
 
 ## Cài đặt
 
 ```bash
-bun add -g orbit
-# hoặc sử dụng với bunx
-orbit <lệnh>
+# Cài trong dự án
+bun add -d @galaxy-stack/orbit-cli
+
+# Hoặc cài toàn cục
+bun add -g @galaxy-stack/orbit-cli
+
+# Chạy không cần cài
+bunx @galaxy-stack/orbit-cli <command>
 ```
+
+CLI **chỉ chạy trên Bun** (dùng `Bun.spawn`, `Bun.Transpiler` và `fs/promises.exists`; Node không được hỗ trợ làm runtime cho CLI). Binary `orbit` là `./dist/index.js` với shebang `#!/usr/bin/env bun`. CLI nằm ở repository riêng [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli), xuất bản lên npm từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing); dòng hiện tại là **0.1.14**.
 
 ## Lệnh
 
-### Tạo Dự án Mới
+### Tạo dự án mới
 
 ```bash
 orbit new my-app
-
-# Tùy chọn
-orbit new my-app --skip-git     # Bỏ qua khởi tạo git
-orbit new my-app --skip-install # Bỏ qua cài đặt phụ thuộc
+orbit new my-app --template graphql
+orbit new my-app --template microservice
+orbit new my-app --directory ./apps/orders --skip-install
 ```
 
-Cấu trúc được tạo:
+Tùy chọn:
 
-```
+| Tùy chọn | Mô tả |
+|---|---|
+| `-d, --directory <directory>` | Thư mục đích (mặc định `<name>`) |
+| `-t, --template <template>` | `api` (mặc định) \| `graphql` \| `microservice` |
+| `--skip-install` | Không chạy `bun install` sau khi tạo |
+
+Bố cục được tạo (template `api`):
+
+```text
 my-app/
 ├── src/
 │   ├── main.ts
 │   ├── app.module.ts
 │   ├── app.controller.ts
 │   └── app.service.ts
-├── test/
-│   └── app.e2e-spec.ts
+├── .gitignore
 ├── package.json
 ├── tsconfig.json
 └── README.md
 ```
 
-### Tạo Thành phần
+`graphql` ghi `src/app.resolver.ts` thay cho cặp controller/service; `microservice` ghi `src/app.handler.ts` và `src/app.service.ts`. Mọi template ghi thêm script `package.json`: `dev` (`bun run --watch src/main.ts`), `start`, `build` (`bun build src/main.ts --outdir dist --target bun`), `test` (`bun test`), `tsconfig.json` bật decorator, `.gitignore` và `README.md`. Dải phụ thuộc được resolve từ registry (dist-tag `latest`) lúc tạo với fallback cố định khi offline (CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`; các package template theo dòng phát hành hiện tại, vd. `orbit-graphql ^0.1.16`, `orbit-microservices ^0.1.11`, `orbit-microservices-tcp ^0.1.10`).
+
+Không có tùy chọn `--skip-git` (không khởi tạo git repository).
+
+### Sinh thành phần
 
 ```bash
-# Tạo controller
-orbit generate controller users
-orbit g controller users  # viết tắt
-
-# Tạo service
-orbit generate service users
-orbit g s users  # viết tắt
-
-# Tạo module
-orbit generate module users
-orbit g mo users
-
-# Tạo guard
-orbit generate guard auth
-
-# Tạo pipe
-orbit generate pipe validation
-
-# Tạo interceptor
-orbit generate interceptor logging
-
-# Tạo middleware
-orbit generate middleware logger
-
-# Tạo filter
-orbit generate filter http-exception
-
-# Tạo tài nguyên hoàn chỉnh (CRUD)
-orbit generate resource users
-orbit g res users
+orbit generate controller users          # alias: co
+orbit generate service users             # alias: s
+orbit generate module users              # alias: mo
+orbit generate guard auth                # alias: gu
+orbit generate pipe validation           # alias: pi
+orbit generate interceptor logging       # alias: in
+orbit generate middleware logger         # alias: mi
+orbit generate filter http-exception     # alias: f
+orbit generate resource users            # alias: res
+orbit generate resolver users            # alias: r
+orbit generate graphql-resource users    # alias: gql
+orbit generate handler notifications     # alias: h
+orbit generate microservice-resource orders  # alias: ms
 ```
 
-### Tùy chọn Tạo
+Alias: `co`, `s`, `mo`, `gu`, `pi`, `in`, `mi`, `f`, `res`, `r`, `gql`, `h`, `ms`. Lệnh `generate` có alias `g`.
 
-```bash
-# Chỉ định thư mục
-orbit g controller users --path src/modules/users
+Schematic một file ghi `src/<kebab-name>/<kebab-name>.<schematic>.ts` kèm `<kebab-name>.<schematic>.spec.ts` trừ khi có `--no-spec`. Schematic `resolver` ghi thêm `<name>.service.ts`, `<name>.entity.ts` và `<name>.input.ts` (resolver template import chúng nên chỉ sinh resolver sẽ không compile). Schematic dạng resource ghi:
 
-# Cấu trúc phẳng (không có thư mục)
-orbit g service users --flat
+- `resource` — `<name>.controller.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.dto.ts`
+- `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
+- `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-# Bỏ qua file spec
-orbit g controller users --no-spec
+Template `filter` bọc `catch()` bằng `if (!(exception instanceof HttpException)) return undefined;` rồi trả `Response` JSON — chọn lọc theo `instanceof` bất kể core có tôn trọng metadata `@Catch` hay không (≤ 0.2.4 bỏ qua; 0.3.0 khớp), và trả `undefined` để pipeline đi tiếp. File `.spec.ts` sinh ra là test dựng tối giản (spec controller dùng service stub); module sinh ra không được spec import.
 
-# Chạy thử (xem trước)
-orbit g module users --dry-run
-```
+File đã tồn tại luôn bị bỏ qua với `SKIP <path> (already exists)` và không bao giờ bị ghi đè. `--flat` áp dụng cho mọi schematic, kể cả resource nhiều file.
 
-### Máy chủ Phát triển
+Tùy chọn:
+
+| Tùy chọn | Mô tả |
+|---|---|
+| `-p, --path <path>` | Thư mục đích (mặc định `src`) |
+| `--flat` | Ghi file trực tiếp vào `--path` thay vì `<path>/<name>/` (áp dụng cho mọi schematic, kể cả resource nhiều file) |
+| `--no-spec` | Không sinh `.spec.ts` |
+| `-d, --dry-run` | In file và thay đổi module dự kiến, không ghi |
+| `--skip-import` | Không sửa file module gần nhất |
+| `-m, --module <module>` | File module cần cập nhật |
+
+Generator tự import lớp mới vào `*.module.ts` gần nhất (hoặc file truyền qua `-m`; resource được thêm vào `imports` của module gốc). File đã tồn tại bị bỏ qua, không ghi đè. Import sinh ra theo cách chia package đã phát hành: decorator route và pipe từ `@galaxy-stack/orbit-core`, decorator tham số/phương thức và `Catch` từ `@galaxy-stack/orbit-common`, decorator GraphQL từ `@galaxy-stack/orbit-graphql`, decorator microservice từ `@galaxy-stack/orbit-microservices`.
+
+### Máy chủ phát triển
 
 ```bash
 orbit dev
-
-# Với tùy chọn
 orbit dev --port 3000
-orbit dev --host 0.0.0.0
+orbit dev --entry src/main.ts
+orbit dev --transpile
 ```
 
-Tính năng:
-- Tải lại nhanh với Bun.Transpiler
-- Biên dịch file gần như tức thì
-- Tự động khởi động lại khi file thay đổi
+Chạy `bun run --watch <entry>` với stdio kế thừa; `--port` đặt `process.env.PORT`; `--transpile` transpile entry một lần bằng `Bun.Transpiler` và báo thời gian. Không có cờ `--watch` — watch mode là mặc định. Alias: `d`.
 
 ### Xây dựng
 
 ```bash
 orbit build
-
-# Tùy chọn
-orbit build --outdir dist
 orbit build --minify
+orbit build --entry src/main.ts --outdir dist
 ```
+
+Chạy `bun build <entry> --outdir <outdir> --target bun`. Tùy chọn: `-e, --entry`, `-o, --outdir`, `--minify`. Alias: `b`.
 
 ### Kiểm thử
 
 ```bash
 orbit test
-
-# Tùy chọn
 orbit test --watch
 orbit test --coverage
-orbit test src/users/
+orbit test --pattern user
 ```
 
-## Tạo GraphQL
+Bọc `bun test` và trả đúng exit code. Tùy chọn: `-w, --watch`, `-c, --coverage`, `-p, --pattern <pattern>`. Alias: `t`.
+
+### Di chuyển
 
 ```bash
-# Tạo resolver
-orbit generate resolver users
-
-# Tạo tài nguyên GraphQL hoàn chỉnh
-orbit generate graphql-resource users
+orbit migrate [path]                 # di chuyển toàn bộ (--dry-run, --verbose, --skip-backup)
+orbit migrate analyze [path]         # phân tích tương thích
+orbit migrate imports [path]         # chỉ viết lại import (--dry-run)
 ```
 
-File được tạo:
-- `users.resolver.ts`
-- `users.service.ts`
-- `dto/create-user.input.ts`
-- `dto/update-user.input.ts`
-- `entities/user.entity.ts`
+Viết lại import `@nestjs/*` thành `@galaxy-stack/orbit-*` (tự tách `@nestjs/common` thành core + common), `NestFactory.create` thành `OrbitFactory.create`, bcrypt thành `Bun.password`, `AuthGuard('jwt')` thành `AuthGuard` từ `@galaxy-stack/orbit-auth`, kiểu platform thành `OrbitApplication`, và cập nhật `package.json` cùng `src/main.ts`. `@nestjs/typeorm`, `@nestjs/mongoose` và `@nestjs/sequelize` **không** được viết lại — các phụ thuộc đó giữ nguyên trong `package.json` và sinh cảnh báo cần xem xét thủ công. `reflect-metadata` chỉ được thêm khi có phụ thuộc Nest bị xoá; dự án không có phụ thuộc NestJS được giữ nguyên. Sao lưu file đã sửa thành `<file>.bak` trừ khi có `--skip-backup`, không viết lại module/controller/DTO/code database, và **không** ghi file hướng dẫn migration — cảnh báo theo từng file được in ra (với `--verbose` liệt kê từng file). Đường dẫn không tồn tại hoặc thiếu/`package.json` không hợp lệ thoát với mã 1 (`analyze` cũng vậy). Xem [Orbit CLI](/vi/ecosystem/cli#cong-cu-di-chuyen-nestjs) để biết chi tiết.
 
-## Tạo Microservices
+### Thông tin
 
 ```bash
-# Tạo bộ xử lý tin nhắn
-orbit generate handler notifications
-
-# Tạo tài nguyên microservice hoàn chỉnh
-orbit generate microservice-resource orders
+orbit info    # alias: i
 ```
 
-## Cấu hình
+In phiên bản CLI (đọc từ `package.json` lúc chạy), phiên bản Bun, OS/architecture, mặc định template và danh sách lệnh.
 
-Tạo `orbit.json` trong thư mục gốc dự án:
+## Xuất khẩu theo chương trình
 
-```json
-{
-  "sourceRoot": "src",
-  "generateOptions": {
-    "spec": true,
-    "flat": false
-  },
-  "compilerOptions": {
-    "plugins": []
-  }
-}
-```
-
-## Sử dụng theo chương trình
+Entry point của CLI export:
 
 ```typescript
-import { CLI } from 'orbit';
-
-const cli = new CLI();
-
-// Tạo thành phần
-await cli.generate('controller', 'users', {
-  path: 'src/modules/users',
-  spec: true,
-});
-
-// Tạo dự án
-await cli.createProject('my-app', {
-  skipGit: false,
-  skipInstall: false,
-});
+export { CLI_VERSION, parseTemplate, showInfo, createProgram };
+export type { ProjectTemplate } from './commands/new';
 ```
 
-## Xuất khẩu
+Đây là chương trình Commander (`createProgram().parse()` khi chạy chính), không phải lớp `CLI`. Không có file cấu hình `orbit.json` hay tùy chọn `orbit generate --host`/`orbit dev --host`.
 
-```typescript
-export {
-  CLI,
-  NewCommand,
-  GenerateCommand,
-  DevCommand,
-  BuildCommand,
-  TestCommand,
-};
-```
+## Yêu cầu
+
+- Chỉ Bun (CLI và mọi dự án được tạo đều nhắm tới Bun; `tsconfig.json` sinh ra bật `experimentalDecorators` và `emitDecoratorMetadata`).
+
+Xem [Orbit CLI](/vi/ecosystem/cli) cho tài liệu tham khảo đầy đủ.

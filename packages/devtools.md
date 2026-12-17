@@ -31,6 +31,14 @@ devtools.setRoutes([
   { method: 'POST', path: '/users', controller: 'UserController', handler: 'create' },
 ]);
 
+// Or map an OrbitApplication's routes (RouteDefinition → RouteInfo):
+devtools.setRoutes(app.getRoutes().map((r) => ({
+  method: r.method,
+  path: r.path,
+  controller: r.controller.name,
+  handler: r.methodName,
+})));
+
 devtools.setProviders([
   { name: 'UserService', scope: 'singleton', dependencies: ['UserRepository'], module: 'UserModule' },
   { name: 'UserRepository', scope: 'singleton', dependencies: [], module: 'UserModule' },
@@ -52,10 +60,16 @@ setInterval(() => {
   });
 }, 1000);
 
-// Mount handler
-app.get('/__devtools', devtools.createHandler());
-app.get('/__devtools/api/data', devtools.createHandler());
+// Mount the dashboard + API under its configured path (fetch-style middleware)
+app.use(async (request, next) => {
+  if (new URL(request.url).pathname.startsWith('/__devtools')) {
+    return devtools.createHandler()(request);
+  }
+  return next();
+});
 ```
+
+Mount it once for the whole prefix — `createHandler()` serves the HTML dashboard at `config.path` and the JSON/SSE endpoints under `config.path + '/api/*'` (`/api/data`, `/api/modules`, `/api/requests`, `/api/errors`, `/api/logs`, `/api/logs/stream`, `/api/topology`, `/api/event-bus`, `/api/schema`, `/api/graphql/schema-graph`). The `port` option is metadata only — the dashboard is served by your Orbit app's server, not a separate listener. `auth: { enabled: true, username, password }` enables HTTP Basic auth (401 + `WWW-Authenticate`) for every dashboard/API request.
 
 ### Dashboard Features
 
@@ -184,10 +198,17 @@ export {
   DevtoolsDashboard,
   createDevtools,
   DashboardConfig,
+  DashboardData,
   RouteInfo,
   ProviderInfo,
   ModuleInfo,
   MetricsSnapshot,
+  RouteStat,
+  StatusCounts,
+  ErrorGroup,
+  Topology,
+  TopologyNode,
+  TopologyEdge,
 
   // Errors
   formatError,

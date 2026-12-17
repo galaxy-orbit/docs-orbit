@@ -105,20 +105,26 @@ export class UserModule {}
 Một instance được chia sẻ trên toàn ứng dụng:
 
 ```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+
 @Injectable()
 export class ConfigService {}
 ```
 
 ### Phạm vi Yêu cầu
 
-Instance mới cho mỗi yêu cầu:
+Provider mới cho mỗi request scope (container chạy mỗi yêu cầu trong `container.runWithRequestScope(fn)`, với request truy cập qua token `REQUEST`):
 
 ```typescript
+import { Injectable, Inject, Scope, REQUEST } from '@galaxy-stack/orbit-core';
+
 @Injectable({ scope: Scope.REQUEST })
 export class RequestContextService {
   constructor(@Inject(REQUEST) private request: Request) {}
 }
 ```
+
+Ngoài request scope, provider `Scope.REQUEST` được tạo mới mỗi lần resolve.
 
 ### Phạm vi Tạm thời
 
@@ -132,6 +138,8 @@ export class LoggerService {}
 ## Phụ thuộc tùy chọn
 
 ```typescript
+import { Injectable, Optional } from '@galaxy-stack/orbit-core';
+
 @Injectable()
 export class UserService {
   constructor(
@@ -141,6 +149,8 @@ export class UserService {
 ```
 
 ## Token tiêm tùy chỉnh
+
+`InjectionToken<T>` là **kiểu** TypeScript (`string | symbol | Type<T> | Abstract<T>`) — không có `new InjectionToken()`. Hãy dùng chuỗi hoặc `Symbol()`:
 
 ```typescript
 // tokens.ts
@@ -168,14 +178,4 @@ export class UserRepository {
 
 ## Phụ thuộc vòng tròn
 
-Sử dụng `forwardRef()` để xử lý phụ thuộc vòng tròn:
-
-```typescript
-@Injectable()
-export class UserService {
-  constructor(
-    @Inject(forwardRef(() => PostService))
-    private postService: PostService
-  ) {}
-}
-```
+`forwardRef()` được module scanner xử lý cho **imports của module**. Ở cấp provider, container phát hiện vòng lặp và ném `Circular dependency detected: ...`; hãy chuyển sang factory provider hoặc tách phần dùng chung ra service thứ ba thay vì `@Inject(forwardRef(() => ...))` trong constructor.

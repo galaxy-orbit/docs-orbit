@@ -1,6 +1,6 @@
 # Xác thực
 
-Orbit cung cấp xác thực JWT với băm mật khẩu gốc.
+Orbit cung cấp xác thực JWT với băm mật khẩu gốc qua `@galaxy-stack/orbit-auth`.
 
 ## Cài đặt
 
@@ -16,18 +16,22 @@ import { AuthModule } from '@galaxy-stack/orbit-auth';
 
 @Module({
   imports: [
-    AuthModule.register({
-      secret: process.env.JWT_SECRET,
-      expiresIn: '7d',
+    AuthModule.forRoot({
+      jwt: {
+        secret: process.env.JWT_SECRET,
+        signOptions: { expiresIn: '7d' },
+      },
     }),
   ],
 })
 export class AppModule {}
 ```
 
+`AuthModule.forRoot(options?)` / `forRootAsync({ imports?, useFactory, inject?, isGlobal? })` cung cấp và export `JwtService`, `PasswordService`, `AuthGuard` và `JwtAuthGuard`. `AuthModuleOptions`: `{ jwt?, password?, guard?, isGlobal? }` (xem thêm [@galaxy-stack/orbit-auth](/vi/packages/auth)).
+
 ## Băm mật khẩu
 
-Sử dụng băm Argon2 gốc của Bun:
+`PasswordService` dùng API mật khẩu gốc của Bun (`Bun.password`, bcrypt mặc định; Argon2 khi có):
 
 ```typescript
 import { Injectable } from '@galaxy-stack/orbit-core';
@@ -56,6 +60,8 @@ export class UserService {
 
 ## Dịch vụ JWT
 
+`JwtService` yêu cầu gói `jose` lúc chạy; `sign`/`verify`/`decode` đều trả về Promise:
+
 ```typescript
 import { Injectable } from '@galaxy-stack/orbit-core';
 import { JwtService } from '@galaxy-stack/orbit-auth';
@@ -67,7 +73,7 @@ export class AuthService {
   async login(user: User) {
     const payload = { sub: user.id, email: user.email };
     return {
-      access_token: await this.jwtService.sign(payload),
+      accessToken: await this.jwtService.sign(payload),
     };
   }
 
@@ -79,56 +85,50 @@ export class AuthService {
 
 ## Guard xác thực
 
+Dùng `JwtAuthGuard` có sẵn (không cần tự viết lại). `@UseGuards` import từ core; guard đọc `Authorization: Bearer <token>`, gắn payload vào `request.user`, và hỗ trợ `@Public()` / `@Roles()`:
+
 ```typescript
-import { Injectable, CanActivate, ExecutionContext } from '@galaxy-stack/orbit-core';
-import { JwtService } from '@galaxy-stack/orbit-auth';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, CurrentUser, Public, type JwtPayload } from '@galaxy-stack/orbit-auth';
 
-@Injectable()
-export class JwtAuthGuard implements CanActivate {
-  constructor(private jwtService: JwtService) {}
-
-  async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest();
-    const token = this.extractToken(request);
-
-    if (!token) {
-      throw new UnauthorizedException();
-    }
-
-    try {
-      const payload = await this.jwtService.verify(token);
-      request.user = payload;
-      return true;
-    } catch {
-      throw new UnauthorizedException();
-    }
+@Controller('profile')
+@UseGuards(JwtAuthGuard)
+export class ProfileController {
+  @Get()
+  me(@CurrentUser() user: JwtPayload) {
+    return user;
   }
 
-  private extractToken(request: Request): string | null {
-    const auth = request.headers.get('authorization');
-    if (!auth?.startsWith('Bearer ')) return null;
-    return auth.slice(7);
+  @Public()
+  @Get('health')
+  health() {
+    return { ok: true };
   }
 }
 ```
 
+Có thể khởi tạo độc lập: `new JwtAuthGuard({ secret: process.env.JWT_SECRET })`, `new JwtAuthGuard(jwtService)`, hoặc `new JwtAuthGuard({ jwtService, extractToken, validateUser })`. Từ chối sẽ ném `UnauthorizedException` (401) hoặc `ForbiddenException` (403).
+
 ## Decorator người dùng hiện tại
 
+`CurrentUser` của `orbit-auth` dùng `createParamDecorator`; truyền tên thuộc tính để lấy một trường:
+
 ```typescript
-import { createParamDecorator, ExecutionContext } from '@galaxy-stack/orbit-core';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
+import { JwtAuthGuard, CurrentUser } from '@galaxy-stack/orbit-auth';
 
-export const CurrentUser = createParamDecorator(
-  (data: unknown, ctx: ExecutionContext) => {
-    const request = ctx.switchToHttp().getRequest();
-    return request.user;
-  },
-);
-
-// Sử dụng
-@Get('profile')
+@Controller('profile')
 @UseGuards(JwtAuthGuard)
-getProfile(@CurrentUser() user: User) {
-  return user;
+export class ProfileController {
+  @Get()
+  getProfile(@CurrentUser() user: User) {
+    return user;
+  }
+
+  @Get('email')
+  getEmail(@CurrentUser('email') email: string) {
+    return { email };
+  }
 }
 ```
 

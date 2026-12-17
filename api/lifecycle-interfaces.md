@@ -1,15 +1,13 @@
 # Lifecycle Interfaces
 
-Interfaces for application and module lifecycle hooks.
+Interfaces for application and module lifecycle hooks. All are exported from `@galaxy-stack/orbit-common` and re-exported from `@galaxy-stack/orbit-core`.
 
 ## OnModuleInit
 
-Called after module providers are resolved.
+Called at the start of `app.listen()`, before the HTTP server starts accepting requests, for every resolved provider instance.
 
 ```typescript
-interface OnModuleInit {
-  onModuleInit(): any;
-}
+import { Injectable, type OnModuleInit } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class DatabaseService implements OnModuleInit {
@@ -22,12 +20,10 @@ export class DatabaseService implements OnModuleInit {
 
 ## OnModuleDestroy
 
-Called before module is destroyed.
+Called last during `app.close()` (including signal-triggered graceful shutdown).
 
 ```typescript
-interface OnModuleDestroy {
-  onModuleDestroy(): any;
-}
+import { Injectable, type OnModuleDestroy } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class DatabaseService implements OnModuleDestroy {
@@ -40,12 +36,10 @@ export class DatabaseService implements OnModuleDestroy {
 
 ## OnApplicationBootstrap
 
-Called after all modules are initialized.
+Called right after `OnModuleInit` in `app.listen()`.
 
 ```typescript
-interface OnApplicationBootstrap {
-  onApplicationBootstrap(): any;
-}
+import { Injectable, type OnApplicationBootstrap } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class CacheWarmupService implements OnApplicationBootstrap {
@@ -58,12 +52,10 @@ export class CacheWarmupService implements OnApplicationBootstrap {
 
 ## OnApplicationShutdown
 
-Called on application shutdown.
+Called after `BeforeApplicationShutdown` during `app.close()`; receives the shutdown signal (if any).
 
 ```typescript
-interface OnApplicationShutdown {
-  onApplicationShutdown(signal?: string): any;
-}
+import { Injectable, type OnApplicationShutdown } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class CleanupService implements OnApplicationShutdown {
@@ -76,12 +68,10 @@ export class CleanupService implements OnApplicationShutdown {
 
 ## BeforeApplicationShutdown
 
-Called before shutdown hooks.
+Called first during `app.close()`.
 
 ```typescript
-interface BeforeApplicationShutdown {
-  beforeApplicationShutdown(signal?: string): any;
-}
+import { Injectable, type BeforeApplicationShutdown } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 export class GracefulShutdownService implements BeforeApplicationShutdown {
@@ -94,17 +84,25 @@ export class GracefulShutdownService implements BeforeApplicationShutdown {
 
 ## Lifecycle Order
 
-1. `OnModuleInit` (per module, depth-first)
-2. `OnApplicationBootstrap` (all providers)
+1. `OnModuleInit` — every resolved instance, in registration order
+2. `OnApplicationBootstrap` — every resolved instance
 3. Application runs...
-4. `BeforeApplicationShutdown` (all providers)
-5. `OnApplicationShutdown` (all providers)
-6. `OnModuleDestroy` (per module, reverse order)
+4. `BeforeApplicationShutdown(signal?)` — on `app.close()` or shutdown signal
+5. `OnApplicationShutdown(signal?)`
+6. `OnModuleDestroy`
+7. `onShutdown()` callbacks registered on the application
 
-## Enabling Shutdown Hooks
+## Shutdown Behaviour
+
+`app.listen()` already installs graceful shutdown for `SIGTERM`, `SIGINT`, `SIGHUP`, plus `uncaughtException` / `unhandledRejection`. `app.enableShutdownHooks()` exists for NestJS parity and is a no-op returning the app. `app.onShutdown(cb)` registers an extra callback run after the provider hooks. `await app.close()` performs the same sequence manually.
 
 ```typescript
+import { BunFactory } from '@galaxy-stack/orbit-core';
+
 const app = await BunFactory.create(AppModule);
-app.enableShutdownHooks();
+app.enableShutdownHooks(); // optional no-op, listen() always installs signal handlers
+app.onShutdown(async (signal) => { /* extra cleanup */ });
 await app.listen(3000);
 ```
+
+See [Lifecycle Hooks](/guide/lifecycle) for the full narrative.

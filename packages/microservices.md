@@ -18,73 +18,83 @@ bun add @galaxy-stack/orbit-microservices-grpc
 
 ## Available Transports
 
-| Package | Transport | Protocol |
-|---------|-----------|----------|
-| `@galaxy-stack/orbit-microservices-tcp` | TCP | Length-prefixed binary |
-| `@galaxy-stack/orbit-microservices-redis` | Redis | RESP + Pub/Sub |
-| `@galaxy-stack/orbit-microservices-nats` | NATS | Text protocol |
-| `@galaxy-stack/orbit-microservices-rmq` | RabbitMQ | AMQP 0-9-1 |
-| `@galaxy-stack/orbit-microservices-kafka` | Kafka | Binary protocol |
-| `@galaxy-stack/orbit-microservices-grpc` | gRPC | HTTP/2 + Protobuf |
+| Package | Transport | Server / Client classes | Protocol |
+|---------|-----------|-------------------------|----------|
+| `@galaxy-stack/orbit-microservices-tcp` | `Transport.TCP` | `TcpServer` / `TcpClient` | Newline-delimited JSON over TCP |
+| `@galaxy-stack/orbit-microservices-redis` | `Transport.REDIS` | `RedisServer` / `RedisClient` | RESP + Pub/Sub |
+| `@galaxy-stack/orbit-microservices-nats` | `Transport.NATS` | `NatsServer` / `NatsClient` | NATS text protocol |
+| `@galaxy-stack/orbit-microservices-rmq` | `Transport.RMQ` | `RmqServer` / `RmqClient` | AMQP 0-9-1 |
+| `@galaxy-stack/orbit-microservices-kafka` | `Transport.KAFKA` | `KafkaServer` / `KafkaClient` | Kafka binary protocol |
+| `@galaxy-stack/orbit-microservices-grpc` | `Transport.GRPC` | `GrpcServer` / `GrpcClient` | HTTP/2 + gRPC framing |
 
-## Creating a Microservice
+Each transport package registers itself when imported (`registerTransport`) and exports its server and client classes. `getTransport(transport)` returns the registered `{ server, client }` pair.
+
+## Creating a Microservice Server
+
+Import the transport package for its registration side effect, then create a server with `MicroserviceFactory.create()` (or instantiate the server class directly):
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { TcpTransport } from '@galaxy-stack/orbit-microservices-tcp';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
 async function bootstrap() {
-  const app = await BunFactory.createMicroservice(AppModule, {
-    transport: new TcpTransport({
-      host: '0.0.0.0',
-      port: 4000,
-    }),
+  const server = MicroserviceFactory.create({
+    transport: Transport.TCP,
+    options: { host: '0.0.0.0', port: 4000 },
   });
 
-  await app.listen();
+  server.addHandler('sum', async (data: { a: number; b: number }) => data.a + data.b);
+  server.addHandler('user.created', async (data: { userId: string }) => {
+    console.log('User created:', data.userId);
+  }, true); // isEventHandler = true
+
+  await server.listen();
 }
 ```
+
+`Server` (abstract base) exposes `addHandler(pattern, handler, isEventHandler?)`, `getHandlers()`, `getHandlerByPattern(pattern)`, `listen(callback?)`, `close()`. Handler signature is `(data, context?)`; the context is a `MessageContext` with `getPattern()`, `getData()`, and `getArgs()`. Subclasses can call `bindHandlers(instance)` (protected) to register methods decorated with `@MessagePattern` / `@EventPattern` from a controller instance.
 
 ## Message Handlers
 
 ### Request-Response
 
 ```typescript
-import { Controller, MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+import { MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
 
-@Controller()
 export class MathController {
   @MessagePattern('sum')
-  sum(@Payload() data: { a: number; b: number }) {
+  sum(data: { a: number; b: number }) {
     return data.a + data.b;
   }
 
   @MessagePattern({ cmd: 'multiply' })
-  multiply(@Payload() data: { a: number; b: number }) {
+  multiply(data: { a: number; b: number }) {
     return data.a * data.b;
   }
 }
 ```
 
+`@MessagePattern(pattern)` and `@EventPattern(pattern)` store pattern metadata on the controller class (retrievable via the `PATTERN_METADATA` symbol). Patterns can be strings or objects.
+
 ### Event-Based
 
 ```typescript
-import { EventPattern } from '@galaxy-stack/orbit-microservices';
+import { EventPattern, Ctx, MessageContext } from '@galaxy-stack/orbit-microservices';
 
-@Controller()
 export class NotificationController {
   @EventPattern('user.created')
-  handleUserCreated(@Payload() data: { userId: string }) {
+  handleUserCreated(data: { userId: string }) {
     console.log('User created:', data.userId);
-    // No return value for events
   }
 
   @EventPattern('order.*')
-  handleOrderEvents(@Payload() data: any, @Ctx() context: any) {
-    console.log('Order event:', context.pattern);
+  handleOrderEvents(data: any, @Ctx() context: MessageContext) {
+    console.log('Order event:', context.getPattern());
   }
 }
 ```
+
+`@Payload(property?)` and `@Ctx()` are parameter metadata decorators (for frameworks that resolve handler arguments); the built-in `Server.handleMessage()` invokes handlers as `handler(data, context)`.
 
 ## Client Proxy
 
@@ -93,6 +103,7 @@ export class NotificationController {
 ```typescript
 import { Module } from '@galaxy-stack/orbit-core';
 import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
 @Module({
   imports: [
@@ -110,6 +121,8 @@ import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
 })
 export class AppModule {}
 ```
+
+`ClientsModule.register(registrations)` provides each client under its `name` token; `ClientsModule.registerAsync({ name, useFactory, inject?, transport? })` is also available.
 
 ### Sending Messages
 
@@ -133,51 +146,49 @@ export class MathService {
 }
 ```
 
-## Hybrid Application
+`ClientProxy` methods: `send<TResult>(pattern, data)` (request/response, lazily connects), `emit(pattern, data)` (fire-and-forget), `connect()`, `close()`.
+
+## Context
 
 ```typescript
-const app = await BunFactory.create(AppModule);
+import { MessageContext } from '@galaxy-stack/orbit-microservices';
 
-app.connectMicroservice({
-  transport: new TcpTransport({ port: 4000 }),
-});
-
-app.connectMicroservice({
-  transport: new RedisTransport({ host: 'localhost', port: 6379 }),
-});
-
-await app.startAllMicroservices();
-await app.listen(3000);
-```
-
-## Context Decorator
-
-```typescript
-import { Ctx, MessageContext } from '@galaxy-stack/orbit-microservices';
-
-@MessagePattern('process')
-async process(@Payload() data: any, @Ctx() ctx: MessageContext) {
+function handler(data: any, ctx: MessageContext) {
   console.log('Pattern:', ctx.getPattern());
-  console.log('Transport:', ctx.getTransport());
-  return { processed: true };
+  console.log('Data:', ctx.getData());
 }
 ```
 
-## Serialization
+## Hybrid Application
+
+There is no `app.connectMicroservice()` API — run the HTTP app and the microservice server side by side:
 
 ```typescript
-import { ClientsModule, JsonSerializer } from '@galaxy-stack/orbit-microservices';
+import { BunFactory } from '@galaxy-stack/orbit-core';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
-ClientsModule.register([
-  {
-    name: 'SERVICE',
-    transport: Transport.TCP,
-    options: {
-      serializer: new JsonSerializer(),
-    },
-  },
-])
+const app = await BunFactory.create(AppModule);
+
+const tcpServer = MicroserviceFactory.create({
+  transport: Transport.TCP,
+  options: { host: '0.0.0.0', port: 4000 },
+});
+tcpServer.addHandler('ping', async () => 'pong');
+await tcpServer.listen();
+
+await app.listen(3000);
 ```
+
+## Transports & Client Options
+
+- TCP (`TcpClient` / `TcpServer`): `{ host?, port?, retryAttempts?, retryDelay? }` — newline-delimited JSON packets (`{ pattern, data, id }`).
+- Redis (`RedisClient` / `RedisServer`): `{ host?, port?, password?, db?, wildcards?, serializer?, retryAttempts?, retryDelay? }` — request/reply over Redis Pub/Sub.
+- NATS (`NatsClient` / `NatsServer`): `{ host?, port?, servers?, user?, pass?, token?, queue?, maxReconnectAttempts?, reconnectTimeWait? }`.
+- RabbitMQ (`RmqClient` / `RmqServer`): `{ urls?, host?, port?, username?, password?, vhost?, queue?, queueOptions?, prefetchCount?, noAck?, persistent?, requeue? }`.
+- Kafka (`KafkaClient` / `KafkaServer`): `{ brokers?, clientId?, groupId?, sessionTimeout?, heartbeatInterval?, autoCommit?, autoCommitInterval? }`.
+
+Serialization is JSON by default (some transports accept custom `serializer`/`deserializer` or `serializer: { serialize, deserialize }` options); there is no separate `JsonSerializer` class.
 
 ## Exports
 
@@ -185,11 +196,17 @@ ClientsModule.register([
 export {
   ClientsModule,
   ClientProxy,
+  MicroserviceFactory,
+  Server,
   MessagePattern,
   EventPattern,
+  GrpcMethod,
+  GrpcStreamMethod,
   Payload,
   Ctx,
+  Client,
   Transport,
-  MessageContext,
+  registerTransport,
+  getTransport,
 };
 ```

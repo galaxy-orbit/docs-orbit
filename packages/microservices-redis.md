@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-microservices-redis
 
-Redis pub/sub transport with complete RESP protocol implementation.
+Redis pub/sub transport with a complete RESP protocol implementation.
 
 ## Installation
 
@@ -10,18 +10,18 @@ bun add @galaxy-stack/orbit-microservices @galaxy-stack/orbit-microservices-redi
 
 ## Features
 
-- Complete RESP protocol encoder/decoder
+- Complete RESP protocol encoder/decoder (`RespParser`, `RespEncoder`)
 - Pub/Sub with automatic reconnection
-- Connection pooling for pub and sub
-- Request/response pattern via channels
+- Separate pub/sub connections
+- Request/response pattern via reply channels and event pattern via pub/sub
 
 ## Server
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-redis';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.REDIS,
   options: {
     host: 'localhost',
@@ -30,12 +30,19 @@ const app = await BunFactory.createMicroservice(AppModule, {
   },
 });
 
-await app.listen();
+server.addHandler('sum', async (data: { a: number; b: number }) => data.a + data.b);
+await server.listen();
 ```
+
+`RedisServer` methods: `addHandler`, `listen(callback?)`, `close()`, getters `listening` and `subscribedPatterns`.
 
 ## Client
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-redis';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -51,9 +58,16 @@ await app.listen();
   ],
 })
 export class AppModule {}
+
+// Or instantiate the client directly:
+import { RedisClient } from '@galaxy-stack/orbit-microservices-redis';
+const client = new RedisClient({ host: 'localhost', port: 6379, password: 'secret' });
+const total = await client.send<number>('calculate_total', { items: [] });
 ```
 
 ## Options
+
+`RedisServerOptions` / `RedisClientOptions` (extend `RedisConnectionOptions`):
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
@@ -61,12 +75,15 @@ export class AppModule {}
 | `port` | number | `6379` | Redis port |
 | `password` | string | - | Redis password |
 | `db` | number | `0` | Database index |
-| `retryAttempts` | number | `5` | Reconnection attempts |
-| `retryDelay` | number | `3000` | Delay between retries |
+| `retryAttempts` | number | `10` | Reconnection attempts |
+| `retryDelay` | number | `1000` | Delay between retries (ms) |
+| `connectTimeout` | number | - | Connection timeout (ms) |
+| `commandTimeout` | number | - | Command timeout (ms) |
+| `keepAlive` | boolean | - | TCP keep-alive |
+| `wildcards` | boolean | `false` | (server) enable wildcard pattern subscriptions |
+| `requestTimeout` | number | `30000` | (client) request timeout (ms) |
+| `serializer` | `{ serialize, deserialize }` | JSON | Custom payload serializer |
 
 ## RESP Protocol
 
-Native implementation of Redis Serialization Protocol:
-- Simple Strings, Errors, Integers
-- Bulk Strings, Arrays
-- Full pub/sub command support
+The package exports the RESP building blocks: `RespParser`, `RespEncoder`, `parsePubSubMessage`, `RedisConnection` and types `RespValue`, `PubSubMessage`.

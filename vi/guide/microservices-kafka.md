@@ -5,40 +5,35 @@ Giao thức Apache Kafka với nhóm người tiêu dùng.
 ## Thiết lập máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-kafka';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.KAFKA,
   options: {
-    client: {
-      brokers: ['localhost:9092'],
-      clientId: 'orders-service',
-    },
-    consumer: {
-      groupId: 'orders-consumer-group',
-    },
+    brokers: ['localhost:9092'],
+    clientId: 'orders-service',
+    groupId: 'orders-consumer-group',
+    sessionTimeout: 30000,
+    heartbeatInterval: 3000,
   },
 });
 
-await app.listen();
+server.addHandler('orders.create', async (data: CreateOrderDto) => {
+  return ordersService.process(data);
+});
+await server.listen();
 ```
 
 ## Trình xử lý tin nhắn
 
 ```typescript
-@Controller()
+import { MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+
 export class OrdersHandler {
-  @MessagePattern('orders.topic')
-  async handleOrder(@Payload() message: KafkaMessage, @Ctx() context: KafkaContext) {
-    const { offset, partition, topic } = context.getMessage();
-    
-    console.log(`Đang xử lý tin nhắn từ ${topic}[${partition}]:${offset}`);
-    
-    const order = JSON.parse(message.value.toString());
-    await this.ordersService.process(order);
-    
-    return { processed: true };
+  @MessagePattern('orders.create')
+  async handleOrder(@Payload() order: CreateOrderDto) {
+    return this.ordersService.process(order);
   }
 }
 ```
@@ -46,6 +41,10 @@ export class OrdersHandler {
 ## Cấu hình Client
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-kafka';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -53,13 +52,8 @@ export class OrdersHandler {
         name: 'KAFKA_SERVICE',
         transport: Transport.KAFKA,
         options: {
-          client: {
-            brokers: ['localhost:9092'],
-            clientId: 'api-gateway',
-          },
-          producer: {
-            allowAutoTopicCreation: true,
-          },
+          brokers: ['localhost:9092'],
+          clientId: 'api-gateway',
         },
       },
     ]),
@@ -68,43 +62,39 @@ export class OrdersHandler {
 export class AppModule {}
 ```
 
-## Tạo tin nhắn
+## Gửi tin nhắn
 
 ```typescript
-@Injectable()
-export class EventsService {
-  constructor(@Inject('KAFKA_SERVICE') private client: ClientKafka) {}
+import { Injectable, Inject } from '@galaxy-stack/orbit-core';
+import { ClientProxy } from '@galaxy-stack/orbit-microservices';
 
-  async onModuleInit() {
-    this.client.subscribeToResponseOf('orders.topic');
-    await this.client.connect();
-  }
+@Injectable()
+export class OrdersService {
+  constructor(@Inject('KAFKA_SERVICE') private client: ClientProxy) {}
 
   async sendOrder(order: CreateOrderDto) {
-    return this.client.send('orders.topic', {
-      key: order.userId.toString(),
-      value: JSON.stringify(order),
-    });
+    return this.client.send('orders.create', order);
   }
 
-  async emitEvent(event: any) {
-    this.client.emit('events.topic', {
-      key: event.type,
-      value: JSON.stringify(event),
-    });
+  emitEvent(event: any) {
+    this.client.emit('events.topic', event);
   }
 }
 ```
+
+`ClientProxy.send(pattern, data)` trả về `Promise<T>` trực tiếp — không cần `subscribeToResponseOf` hay `connect()` thủ công. Pattern được ánh xạ thành topic `orbit-rpc-<pattern>` (hoặc `orbit-event-<pattern>` cho `emit`).
 
 ## Tùy chọn người tiêu dùng
 
 ```typescript
 {
-  consumer: {
-    groupId: 'my-group',
-    sessionTimeout: 30000,
-    rebalanceTimeout: 60000,
-    heartbeatInterval: 3000,
-  },
+  brokers: ['localhost:9092'],
+  clientId: 'orders-service',
+  groupId: 'my-group',
+  sessionTimeout: 30000,
+  rebalanceTimeout: 60000,
+  heartbeatInterval: 3000,
+  autoCommit: true,
+  autoCommitInterval: 5000,
 }
 ```

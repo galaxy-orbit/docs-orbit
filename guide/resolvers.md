@@ -4,44 +4,47 @@ Resolvers handle GraphQL queries, mutations, and subscriptions in Orbit.
 
 ## Basic Resolver
 
-```typescript
-import { Resolver, Query, Mutation, Args } from '@galaxy-stack/orbit-graphql';
-import { Injectable } from '@galaxy-stack/orbit-common';
-import { UsersService } from './users.service';
+`@Resolver(() => User)` takes a type function; `@Query(() => Type)` / `@Mutation(() => Type)` also require a type function and do not accept a string field name:
 
-@Resolver('User')
-@Injectable()
+```typescript
+import { Resolver, Query, Mutation, Args, Int } from '@galaxy-stack/orbit-graphql';
+
+@Resolver(() => User)
 export class UsersResolver {
   constructor(private readonly usersService: UsersService) {}
 
-  @Query('users')
+  @Query(() => [User])
   async getUsers() {
     return this.usersService.findAll();
   }
 
-  @Query('user')
-  async getUser(@Args('id') id: number) {
+  @Query(() => User, { nullable: true })
+  async getUser(@Args('id', { type: () => Int }) id: number) {
     return this.usersService.findById(id);
   }
 
-  @Mutation('createUser')
+  @Mutation(() => User)
   async createUser(@Args('input') input: CreateUserInput) {
     return this.usersService.create(input);
   }
 }
 ```
 
+`@Resolver()` does not require the class to be `@Injectable()` — `GraphQLModule.forRoot({ resolvers: [UsersResolver] })` registers resolvers as providers so constructor DI works.
+
 ## Field Resolvers
 
+`@ResolveField()` attaches to a field declared on the `@ObjectType()`; the method name or the passed name must match the field:
+
 ```typescript
-@Resolver('User')
+@Resolver(() => User)
 export class UsersResolver {
-  @ResolveField('posts')
-  async getPosts(@Parent() user: User) {
+  @ResolveField(() => [Post])
+  async posts(@Parent() user: User) {
     return this.postsService.findByUserId(user.id);
   }
 
-  @ResolveField('fullName')
+  @ResolveField(() => String)
   getFullName(@Parent() user: User) {
     return `${user.firstName} ${user.lastName}`;
   }
@@ -49,6 +52,8 @@ export class UsersResolver {
 ```
 
 ## Input Validation
+
+`@Args(name, options?)` only takes type/default options — there is no pipe argument. Validate inside the resolver or normalize data with Zod in the service:
 
 ```typescript
 import { InputType, Field } from '@galaxy-stack/orbit-graphql';
@@ -68,23 +73,31 @@ const schema = z.object({
   email: z.string().email(),
 });
 
-@Mutation('createUser')
-async createUser(@Args('input', new ZodValidationPipe(schema)) input: CreateUserInput) {
-  return this.usersService.create(input);
+@Mutation(() => User)
+async createUser(@Args('input') input: CreateUserInput) {
+  const data = schema.parse(input);
+  return this.usersService.create(data);
 }
 ```
 
 ## Context & Info
 
-```typescript
-@Query('me')
-async getCurrentUser(@Context() ctx: GraphQLContext) {
-  return ctx.user;
-}
+`@Context()` receives the per-request context (`{ request, loaders, ...userContext }`); `@Info()` receives `GraphQLResolveInfo`; `@Root()`/`@Parent()` receive the parent value:
 
-@Query('posts')
-async getPosts(@Info() info: GraphQLResolveInfo) {
-  const fields = getRequestedFields(info);
-  return this.postsService.findAll({ select: fields });
+```typescript
+@Resolver()
+export class UsersResolver {
+  @Query(() => User, { nullable: true })
+  async getCurrentUser(@Context() ctx: { request: Request; user?: User }) {
+    return ctx.user;
+  }
+
+  @Query(() => [Post])
+  async getPosts(@Info() info: GraphQLResolveInfo) {
+    const fields = getRequestedFields(info);
+    return this.postsService.findAll({ select: fields });
+  }
 }
 ```
+
+`@Context('user')` (passing a property name) returns exactly that one field of the context.

@@ -1,26 +1,35 @@
 # Orbit CLI
 
-Giao diện dòng lệnh chính thức cho Orbit.
+Giao diện dòng lệnh chính thức của Orbit: tạo dự án, sinh mã, bọc lệnh dev/build/test và công cụ di chuyển NestJS.
+
+`@galaxy-stack/orbit-cli` là CLI **chỉ chạy trên Bun** — dùng `Bun.spawn`, `Bun.Transpiler` và `fs/promises.exists`; Node không được hỗ trợ làm runtime. Binary phát hành là `./dist/index.js` với shebang `#!/usr/bin/env bun`.
 
 ## Cài đặt
 
 ```bash
-# Cài đặt toàn cục
-bun add -g orbit
+# Cài trong dự án
+bun add -d @galaxy-stack/orbit-cli
 
-# Hoặc sử dụng với bunx
-orbit <lệnh>
+# Hoặc cài toàn cục
+bun add -g @galaxy-stack/orbit-cli
+
+# Chạy không cần cài
+bunx @galaxy-stack/orbit-cli <command>
+# sau khi cài trong dự án:
+./node_modules/.bin/orbit <command>
 ```
 
 ## Tham chiếu nhanh
 
 | Lệnh | Mô tả |
-|------|------|
-| `orbit new <tên>` | Tạo dự án mới |
-| `orbit generate <loại> <tên>` | Tạo thành phần |
-| `orbit dev` | Khởi động máy chủ phát triển |
-| `orbit build` | Xây dựng cho sản xuất |
-| `orbit test` | Chạy kiểm thử |
+|------|-------|
+| `orbit new <name>` | Tạo dự án mới (template `api`, `graphql`, `microservice`) |
+| `orbit generate <schematic> <name>` | Sinh thành phần |
+| `orbit dev` | Chạy `bun run --watch` trên file entry |
+| `orbit build` | Đóng gói bằng `bun build --target bun` |
+| `orbit test` | Bọc `bun test` |
+| `orbit migrate [path]` | Di chuyển dự án NestJS (lệnh con `analyze`, `imports`) |
+| `orbit info` | In phiên bản CLI, Bun, OS/arch và mặc định |
 
 ## Tạo dự án
 
@@ -31,186 +40,131 @@ bun run dev
 ```
 
 Tùy chọn:
-- `--skip-git` - Bỏ qua khởi tạo git
-- `--skip-install` - Bỏ qua cài đặt phụ thuộc
 
-## Tạo mã
+| Tùy chọn | Mô tả |
+|---|---|
+| `-d, --directory <directory>` | Thư mục đích (mặc định `<name>`) |
+| `-t, --template <template>` | `api` (mặc định) \| `graphql` \| `microservice`. Giá trị khác thoát lỗi trước khi ghi file. |
+| `--skip-install` | Không chạy `bun install` sau khi tạo |
 
-### Controller
+Alias: `orbit n`.
 
-```bash
-orbit generate controller users
-# Tạo: src/users/users.controller.ts
+Mỗi template ghi:
+
+- **api** — `src/main.ts`, `src/app.module.ts`, `src/app.controller.ts`, `src/app.service.ts`; `GET /` trả JSON chào.
+- **graphql** — `src/main.ts`, `src/app.module.ts`, `src/app.resolver.ts`. Module dựng schema với `GraphQLModule.forRoot({ path: '/graphql', playground, introspection, security: { maxDepth: 10, maxComplexity: 1000, maxAliases: 30 }, resolvers: [AppResolver] })`; `main.ts` resolve `GraphQLHandler` từ container và chuyển request `/graphql` tới đó (GraphQLModule không tự mount HTTP). Playground và introspection bị tắt khi `NODE_ENV=production`.
+- **microservice** — `src/main.ts`, `src/app.module.ts`, `src/app.handler.ts`, `src/app.service.ts`. Import `@galaxy-stack/orbit-microservices-tcp` để đăng ký transport, tạo server TCP bằng `MicroserviceFactory.create({ transport: Transport.TCP, options })` và gắn `AppHandler`.
+
+Mọi template cũng ghi `package.json` (script `dev`, `start`, `build`, `test`), `tsconfig.json` (decorator + `emitDecoratorMetadata`), `.gitignore` và `README.md`. Dải phụ thuộc trong `package.json` được resolve từ registry (dist-tag `latest`) lúc tạo dự án với fallback cố định khi offline (trong CLI 0.1.14: `@galaxy-stack/orbit-core ^0.3.0`, `@galaxy-stack/orbit-common ^0.2.0`, `@galaxy-stack/orbit-graphql ^0.1.16`, `@galaxy-stack/orbit-microservices ^0.1.11`, `@galaxy-stack/orbit-microservices-tcp ^0.1.10`), nên dự án mới không bao giờ trỏ vào số phiên bản cũ.
+
+Bố cục dự án được tạo (template `api`):
+
+```text
+my-app/
+├── src/
+│   ├── main.ts
+│   ├── app.module.ts
+│   ├── app.controller.ts
+│   └── app.service.ts
+├── .gitignore
+├── package.json
+├── tsconfig.json
+└── README.md
 ```
 
-### Service
+## Sinh mã
 
 ```bash
-orbit generate service users
-# Tạo: src/users/users.service.ts
+orbit g co user            # controller
+orbit g s user             # service
+orbit g mo user            # module
+orbit g gu auth            # guard
+orbit g pi validation      # pipe
+orbit g in logging         # interceptor
+orbit g mi cors            # middleware
+orbit g f http-exception   # filter
+orbit g res user           # REST resource
+orbit g resolver user      # GraphQL resolver
+orbit g graphql-resource user        # resolver + service + entity + input + module
+orbit g handler user       # microservice handler
+orbit g microservice-resource user   # handler + service + module + client
 ```
 
-### Module
+Mỗi schematic được ghi thành `src/<kebab-name>/<kebab-name>.<schematic>.ts` (kèm `.spec.ts` trừ khi có `--no-spec`). Schematic `resolver` cũng ghi `<name>.service.ts`, `<name>.entity.ts` và `<name>.input.ts` (resolver template import chúng). Schematic dạng resource ghi nhiều file:
 
-```bash
-orbit generate module users
-# Tạo: src/users/users.module.ts
-```
+- `resource` — `<name>.controller.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.dto.ts`
+- `graphql-resource` — `<name>.resolver.ts`, `<name>.service.ts`, `<name>.entity.ts`, `<name>.input.ts`, `<name>.module.ts`
+- `microservice-resource` — `<name>.handler.ts`, `<name>.service.ts`, `<name>.module.ts`, `<name>.client.ts`
 
-### Tài nguyên (CRUD)
+Template `filter` bảo vệ `catch()` bằng `instanceof HttpException` và trả `undefined` nếu không khớp, nên nó chọn lọc ngay cả khi core đang cài bỏ qua metadata `@Catch`. Spec sinh ra là test dựng tối giản (spec controller dùng service stub). File đã tồn tại không bao giờ bị ghi đè — bị bỏ qua với `SKIP <path> (already exists)`.
 
-```bash
-orbit generate resource users
-# Tạo:
-#   src/users/users.module.ts
-#   src/users/users.controller.ts
-#   src/users/users.service.ts
-#   src/users/dto/create-user.dto.ts
-#   src/users/dto/update-user.dto.ts
-#   src/users/entities/user.entity.ts
-```
+### Tùy chọn
 
-### Thành phần khác
+| Tùy chọn | Mô tả |
+|---|---|
+| `-p, --path <path>` | Thư mục đích (mặc định `src`) |
+| `--flat` | Ghi file trực tiếp vào `--path` thay vì `<path>/<name>/` (áp dụng cho mọi schematic, kể cả resource nhiều file) |
+| `--no-spec` | Không sinh `.spec.ts` |
+| `-d, --dry-run` | In các file và thay đổi module dự kiến, không ghi |
+| `--skip-import` | Không sửa file module gần nhất |
+| `-m, --module <module>` | File module cần cập nhật |
 
-```bash
-orbit generate guard auth
-orbit generate pipe validation
-orbit generate interceptor logging
-orbit generate middleware logger
-orbit generate filter http-exception
-```
-
-### Tùy chọn tạo
-
-```bash
-# Chỉ định đường dẫn
-orbit g controller users --path src/modules/users
-
-# Cấu trúc phẳng (không có thư mục con)
-orbit g service users --flat
-
-# Bỏ qua file kiểm thử
-orbit g controller users --no-spec
-
-# Chạy thử (xem trước)
-orbit g module users --dry-run
-```
+Generator tự import lớp mới vào `*.module.ts` gần nhất (hoặc file truyền qua `-m`; resource được thêm vào `imports` của module gốc). File đã tồn tại bị bỏ qua, không ghi đè. Mã sinh ra dùng cách chia package đã phát hành: decorator route và pipe từ `@galaxy-stack/orbit-core`, decorator tham số/phương thức và `Catch` từ `@galaxy-stack/orbit-common`, decorator GraphQL từ `@galaxy-stack/orbit-graphql`, decorator microservice từ `@galaxy-stack/orbit-microservices`.
 
 ## Máy chủ phát triển
 
 ```bash
 orbit dev
+orbit dev --port 3000
+orbit dev --entry src/main.ts
+orbit dev --transpile     # transpile một lần bằng Bun.Transpiler và báo thời gian
 ```
 
-Tính năng:
-- Hot Module Replacement (HMR)
-- Biên dịch nhanh với Bun.Transpiler
-- Tự động khởi động lại khi có thay đổi
-
-Tùy chọn:
-- `--port <số>` - Số cổng (mặc định: 3000)
-- `--host <chuỗi>` - Địa chỉ máy chủ (mặc định: localhost)
+Chạy `bun run --watch <entry>` với stdio kế thừa; `--port` đặt `process.env.PORT`. Không có cờ `--watch` — watch mode là mặc định. Alias: `orbit d`.
 
 ## Xây dựng
 
 ```bash
 orbit build
+orbit build --minify
+orbit build --entry src/main.ts --outdir dist
 ```
 
-Tùy chọn:
-- `--outdir <đường dẫn>` - Thư mục đầu ra (mặc định: dist)
-- `--minify` - Rút gọn đầu ra
+Chạy `bun build <entry> --outdir <outdir> --target bun` (`--minify` thêm `--minify`). Target cố định là Bun. Tùy chọn: `-e, --entry`, `-o, --outdir`, `--minify`. Alias: `orbit b`.
 
 ## Kiểm thử
 
 ```bash
 orbit test
+orbit test --watch
+orbit test --coverage
+orbit test --pattern user
 ```
 
-Tùy chọn:
-- `--watch` - Chế độ theo dõi
-- `--coverage` - Tạo báo cáo phủ sóng
-
-## Thành phần GraphQL
-
-```bash
-# Tạo resolver
-orbit generate resolver users
-
-# Tạo tài nguyên GraphQL hoàn chỉnh
-orbit generate graphql-resource users
-```
-
-## Thành phần Microservice
-
-```bash
-# Tạo bộ xử lý tin nhắn
-orbit generate handler notifications
-
-# Tạo tài nguyên microservice
-orbit generate microservice-resource orders
-```
-
-## Bí danh
-
-| Lệnh đầy đủ | Bí danh |
-|-------------|---------|
-| `generate` | `g` |
-| `controller` | `co` |
-| `service` | `s` |
-| `module` | `mo` |
-| `resource` | `res` |
-| `guard` | `gu` |
-| `pipe` | `pi` |
-| `interceptor` | `itc` |
-| `middleware` | `mi` |
-| `filter` | `f` |
-
-Ví dụ:
-
-```bash
-orbit g res users  # Tương đương: orbit generate resource users
-```
+Bọc `bun test` và trả đúng exit code. Tùy chọn: `-w, --watch`, `-c, --coverage`, `-p, --pattern <pattern>`. Alias: `orbit t`.
 
 ## Công cụ di chuyển NestJS
 
-CLI bao gồm một công cụ di chuyển mạnh mẽ để giúp bạn chuyển đổi từ dự án NestJS sang Orbit.
+CLI có công cụ di chuyển để chuyển dự án NestJS sang Orbit.
 
 ### Phân tích dự án
-
-Trước khi di chuyển, hãy phân tích dự án của bạn để kiểm tra tính tương thích:
 
 ```bash
 orbit migrate analyze ./my-nestjs-app
 ```
 
-Điều này sẽ hiển thị:
-- Phụ thuộc NestJS được tìm thấy và các phiên bản Orbit tương ứng
-- Số lượng file TypeScript cần xử lý
-- Các mục cần xem xét thủ công (TypeORM, Passport, bcrypt, v.v.)
-- Điểm số tương thích di chuyển tổng thể
+Hiển thị phụ thuộc NestJS và tương đương Orbit, số file cần xử lý, các mục cần xem xét thủ công (TypeORM, Passport, bcrypt, …) và tổng quan tương thích.
 
 ### Di chuyển toàn bộ
 
-Di chuyển toàn bộ dự án của bạn:
-
 ```bash
-# Xem trước các thay đổi mà không sửa đổi file
-orbit migrate ./my-nestjs-app --dry-run
-
-# Áp dụng di chuyển
-orbit migrate ./my-nestjs-app
-
-# Bỏ qua việc tạo file sao lưu
-orbit migrate ./my-nestjs-app --skip-backup
-
-# Đầu ra chi tiết
+orbit migrate ./my-nestjs-app --dry-run      # xem trước, không ghi hay tạo backup
+orbit migrate ./my-nestjs-app                # áp dụng
+orbit migrate ./my-nestjs-app --skip-backup  # không tạo file *.bak
 orbit migrate ./my-nestjs-app --verbose
 ```
 
 ### Chỉ di chuyển import
-
-Nếu bạn chỉ muốn cập nhật câu lệnh import:
 
 ```bash
 orbit migrate imports ./my-nestjs-app
@@ -219,105 +173,36 @@ orbit migrate imports ./my-nestjs-app --dry-run
 
 ### Những gì được di chuyển
 
-#### Chuyển đổi tự động
+Công cụ viết lại:
 
-| Trước | Sau |
-|-------|-----|
-| `@nestjs/common` | `@galaxy-stack/orbit-common` |
-| `@nestjs/core` | `@galaxy-stack/orbit-core` |
-| `@nestjs/config` | `@galaxy-stack/orbit-config` |
-| `@nestjs/graphql` | `@galaxy-stack/orbit-graphql` |
-| `@nestjs/microservices` | `@galaxy-stack/orbit-microservices` |
-| `@nestjs/websockets` | `@galaxy-stack/orbit-websockets` |
-| `@nestjs/schedule` | `@galaxy-stack/orbit-schedule` |
-| `@nestjs/terminus` | `@galaxy-stack/orbit-terminus` |
-| `@nestjs/throttler` | `@galaxy-stack/orbit-throttler` |
-| `@nestjs/jwt` | `@galaxy-stack/orbit-auth` |
-| `@nestjs/passport` | `@galaxy-stack/orbit-auth` |
-| `@nestjs/cache-manager` | `@galaxy-stack/orbit-cache` |
-| `@nestjs/swagger` | `@galaxy-stack/orbit-swagger` |
-| `@nestjs/testing` | `@galaxy-stack/orbit-testing` |
-| `@nestjs/platform-express` | `@galaxy-stack/orbit-platform-bun` |
-| `@nestjs/platform-fastify` | `@galaxy-stack/orbit-platform-bun` |
-| `NestFactory.create()` | `BunFactory.create()` |
-| `NestFactory.createMicroservice()` | `BunFactory.createMicroservice()` |
+- Import `@nestjs/*` thành `@galaxy-stack/orbit-*` (`@nestjs/common` tách thành core + common; adapter platform map sang `@galaxy-stack/orbit-platform-bun`; `@nestjs/testing` → `@galaxy-stack/orbit-testing`).
+- `NestFactory.create` thành `OrbitFactory.create` (đổi tên import, bỏ tham số generic); `NestFactory.createMicroservice` và `createApplicationContext` được báo kèm thay thế thật (`MicroserviceFactory.create`, hoặc `OrbitFactory.create` + `app.close()`).
+- `bcrypt.hash` / `bcrypt.compare` thành `Bun.password.hash` / `Bun.password.verify`.
+- `AuthGuard('jwt')` thành `AuthGuard` do DI cung cấp từ `@galaxy-stack/orbit-auth`, kèm cảnh báo cấu hình `AuthModule.forRoot({ jwt: { secret } })` và thêm filter `@UseFilters` có `catch` kiểm `instanceof UnauthorizedException` cho phản hồi 401 (orbit-core ≤ 0.2.4 bỏ qua metadata `@Catch`; 0.3.0 khớp bằng `instanceof`). Strategy không phải JWT được cảnh báo cần guard tự viết (không có `JwtAuthGuard` / `LocalAuthGuard`).
+- Kiểu platform `NestExpressApplication` / `NestFastifyApplication` thành `OrbitApplication`.
+- `package.json` (thêm `@galaxy-stack/orbit-*`, bỏ `@nestjs/cli` / `@nestjs/schematics`, đổi `@nestjs/testing` sang `@galaxy-stack/orbit-testing`; thêm `reflect-metadata ^0.2.2` chỉ khi có phụ thuộc Nest bị xoá; `@nestjs/typeorm` / `@nestjs/mongoose` / `@nestjs/sequelize` được giữ lại và cảnh báo cần xem xét thủ công; dự án không có phụ thuộc NestJS được giữ nguyên) và import bootstrap trong `src/main.ts`.
+- Sao lưu file đã sửa thành `<file>.bak` trừ khi có `--skip-backup`; chấp nhận đường dẫn tương đối hoặc tuyệt đối.
 
-#### Chuyển đổi mã
-
-```typescript
-// Trước
-import { NestFactory } from '@nestjs/core';
-const app = await NestFactory.create(AppModule);
-
-// Sau
-import { BunFactory } from '@galaxy-stack/orbit-core';
-const app = await BunFactory.create(AppModule);
-```
-
-```typescript
-// Trước
-import * as bcrypt from 'bcrypt';
-const hash = await bcrypt.hash(password, 10);
-const valid = await bcrypt.compare(password, hash);
-
-// Sau
-const hash = await Bun.password.hash(password);
-const valid = await Bun.password.verify(password, hash);
-```
-
-#### Cập nhật Package.json
-
-Công cụ di chuyển sẽ:
-- Thay thế phụ thuộc `@nestjs/*` bằng các phiên bản `@galaxy-stack/orbit-*` tương ứng
-- Thêm `reflect-metadata` nếu chưa có
-- Xóa `@nestjs/cli` và `@nestjs/schematics`
-- Thêm `@galaxy-stack/orbit-testing` như phụ thuộc phát triển
+`orbit migrate` **không** viết lại module, controller, DTO hay code database, và **không** ghi file hướng dẫn migration — nó in cảnh báo theo từng file (thêm `--verbose` để liệt kê mọi file và thay đổi). Import `@nestjs/common` được tách tự động: decorator route/DI (`Controller`, `Get`, `Module`, `Injectable`, `Inject`, `Optional`, `Scope`, ...) sang `@galaxy-stack/orbit-core`, còn decorator tham số/phương thức, enhancer, ngoại lệ và `Catch` sang `@galaxy-stack/orbit-common`.
 
 ### Các mục cần xem xét thủ công
 
-Công cụ di chuyển sẽ cảnh báo bạn về các mẫu sau:
+| Mẫu | Hành động đề xuất |
+|-----|-------------------|
+| TypeORM | Chuyển sang Drizzle ORM với `@galaxy-stack/orbit-database` |
+| Mongoose | Chuyển sang Drizzle ORM |
+| PassportStrategy | Dùng guard của `@galaxy-stack/orbit-auth` |
+| class-validator | Dùng Zod với `@galaxy-stack/orbit-validation` |
+| Kiểu đặc thù platform | Đã xem xét đổi sang `OrbitApplication` / `Bun.serve` |
 
-| Mẫu | Hành động được đề xuất |
-|-----|------------------------|
-| Sử dụng TypeORM | Di chuyển sang Drizzle ORM với `@galaxy-stack/orbit-database` |
-| Sử dụng Mongoose | Di chuyển sang Drizzle MongoDB |
-| PassportStrategy | Sử dụng guard `@galaxy-stack/orbit-auth` thay thế |
-| class-validator | Sử dụng Zod với `@galaxy-stack/orbit-validation` |
-| Kiểu dành riêng cho nền tảng | Xem xét việc sử dụng Bun.serve() |
+### Bước sau di chuyển
 
-### Các bước sau khi di chuyển
-
-1. Cài đặt phụ thuộc:
-   ```bash
-   bun install
-   ```
-
-2. Cập nhật `tsconfig.json` nếu cần:
-   ```json
-   {
-     "compilerOptions": {
-       "target": "ESNext",
-       "module": "ESNext",
-       "moduleResolution": "bundler",
-       "experimentalDecorators": true,
-       "emitDecoratorMetadata": true
-     }
-   }
-   ```
-
-3. Khởi động máy chủ phát triển:
-   ```bash
-   bun run dev
-   ```
-
-4. Chạy kiểm thử:
-   ```bash
-   bun test
-   ```
+1. `bun install`
+2. Đảm bảo `tsconfig.json` bật `experimentalDecorators` và `emitDecoratorMetadata`
+3. `bun run dev` (hoặc `orbit dev`)
+4. `bun test`
 
 ### Ví dụ di chuyển
-
-#### Di chuyển Module hoàn chỉnh
 
 ```typescript
 // Trước (NestJS)
@@ -347,8 +232,6 @@ import { DatabaseModule } from '@galaxy-stack/orbit-database';
 export class AppModule {}
 ```
 
-#### Di chuyển xác thực
-
 ```typescript
 // Trước (NestJS + Passport)
 import { UseGuards } from '@nestjs/common';
@@ -359,12 +242,18 @@ import { AuthGuard } from '@nestjs/passport';
 export class UsersController {}
 
 // Sau (Orbit)
-import { UseGuards } from '@galaxy-stack/orbit-common';
-import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
+import { UseGuards } from '@galaxy-stack/orbit-core';
+import { AuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(JwtAuthGuard)
+@UseGuards(AuthGuard)
 @Controller('users')
 export class UsersController {}
 ```
 
-Xem [Hướng dẫn di chuyển](/guide/migration) để biết thêm hướng dẫn chi tiết.
+Xem [Hướng dẫn di chuyển](/vi/guide/migration) để biết thêm chi tiết và [@galaxy-stack/orbit-cli](/vi/packages/cli) cho tài liệu tham khảo package.
+
+## Phát hành & yêu cầu
+
+`@galaxy-stack/orbit-cli` nằm ở repository riêng [`galaxy-orbit/orbit-cli`](https://github.com/galaxy-orbit/orbit-cli) (dòng hiện tại **0.1.14**): push lên `main` sẽ chạy `.github/workflows/publish.yml`, version changeset đang chờ (`bunx changeset version`), commit bump trở lại, rồi xuất bản bằng `bunx changeset publish` qua npm OIDC trusted publishing (`id-token: write`, `NPM_CONFIG_PROVENANCE: true`) — không cần `NPM_TOKEN`. Monorepo `galaxy-orbit/packages` là workspace phát triển của các package framework và không phải nguồn phát hành CLI; xem [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) cho luồng phát hành package.
+
+Chỉ Bun — CLI và mọi dự án được tạo đều nhắm tới Bun. Bộ benchmark nằm trong [repo orbit-cli](https://github.com/galaxy-orbit/orbit-cli) (`benchmarks/`) và không thuộc package CLI phát hành.

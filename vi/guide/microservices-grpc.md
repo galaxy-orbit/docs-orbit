@@ -1,8 +1,10 @@
 # Giao thức gRPC
 
-Giao thức gRPC hiệu suất cao với Protocol Buffers.
+Giao thức gRPC trên HTTP/2 với đóng khung tin nhắn JSON.
 
 ## Định nghĩa Proto
+
+Transport không nạp `.proto` lúc chạy; đường dẫn method suy ra từ `package`, tên service và method. Giữ `.proto` cho công cụ của bạn và khớp tên:
 
 ```protobuf
 // users.proto
@@ -12,75 +14,72 @@ package users;
 
 service UsersService {
   rpc FindOne (UserById) returns (User);
-  rpc FindAll (Empty) returns (stream User);
   rpc Create (CreateUserRequest) returns (User);
 }
 
-message UserById {
-  int32 id = 1;
-}
-
-message User {
-  int32 id = 1;
-  string name = 2;
-  string email = 3;
-}
-
-message CreateUserRequest {
-  string name = 1;
-  string email = 2;
-}
-
-message Empty {}
+message UserById { int32 id = 1; }
+message User { int32 id = 1; string name = 2; string email = 3; }
+message CreateUserRequest { string name = 1; string email = 2; }
 ```
 
 ## Thiết lập máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
-import { join } from 'path';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-grpc';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.GRPC,
   options: {
+    host: '0.0.0.0',
+    port: 50051,
     package: 'users',
-    protoPath: join(__dirname, 'users.proto'),
-    url: 'localhost:5000',
+    insecure: true,
   },
 });
 
-await app.listen();
+server.addHandler('UsersService/FindOne', async (data: { id: number }) => {
+  return usersService.findById(data.id);
+});
+server.addHandler('UsersService/Create', async (data: { name: string; email: string }) => {
+  return usersService.create(data);
+});
+
+await server.listen();
 ```
 
 ## Triển khai dịch vụ
 
 ```typescript
-@Controller()
+import { GrpcMethod, GrpcStreamMethod } from '@galaxy-stack/orbit-microservices';
+
 export class UsersGrpcController {
   @GrpcMethod('UsersService', 'FindOne')
-  findOne(data: UserById): User {
+  findOne(data: { id: number }) {
     return this.usersService.findById(data.id);
   }
 
   @GrpcMethod('UsersService', 'Create')
-  create(data: CreateUserRequest): User {
+  create(data: { name: string; email: string }) {
     return this.usersService.create(data);
   }
 
   @GrpcStreamMethod('UsersService', 'FindAll')
-  async *findAll(): AsyncGenerator<User> {
-    const users = await this.usersService.findAll();
-    for (const user of users) {
-      yield user;
-    }
+  findAll(data: any) {
+    return this.usersService.findAll();
   }
 }
 ```
 
+`@GrpcMethod(service?, method?)` ghi metadata pattern `{ service, rpc }`; `@GrpcStreamMethod` là alias của nó. Handler được server gọi với `(data, metadata)`.
+
 ## Cấu hình Client
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-grpc';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -88,9 +87,10 @@ export class UsersGrpcController {
         name: 'USERS_PACKAGE',
         transport: Transport.GRPC,
         options: {
+          host: 'localhost',
+          port: 50051,
           package: 'users',
-          protoPath: join(__dirname, 'users.proto'),
-          url: 'localhost:5000',
+          insecure: true,
         },
       },
     ]),
@@ -102,18 +102,21 @@ export class AppModule {}
 ## Sử dụng gRPC Client
 
 ```typescript
+import { Injectable, Inject, OnModuleInit } from '@galaxy-stack/orbit-core';
+import { ClientProxy } from '@galaxy-stack/orbit-microservices';
+
 @Injectable()
 export class ApiGateway implements OnModuleInit {
-  private usersService: UsersService;
+  constructor(@Inject('USERS_PACKAGE') private client: ClientProxy) {}
 
-  constructor(@Inject('USERS_PACKAGE') private client: ClientGrpc) {}
-
-  onModuleInit() {
-    this.usersService = this.client.getService<UsersService>('UsersService');
+  async onModuleInit() {
+    await this.client.connect();
   }
 
   async getUser(id: number) {
-    return this.usersService.findOne({ id });
+    return this.client.send('UsersService/FindOne', { id });
   }
 }
 ```
+
+Không có `ClientGrpc.getService()` — gọi trực tiếp `send('Service/Method', data)` hoặc `emit(pattern, data)` với chuỗi `'Service/Method'` hoặc object `{ service, method }`.

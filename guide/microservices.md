@@ -4,78 +4,67 @@ Orbit supports 6 microservice transports, all implemented natively without exter
 
 ## Transports Overview
 
-| Transport | Package | Protocol |
-|-----------|---------|----------|
-| TCP | `@galaxy-stack/orbit-microservices-tcp` | Length-prefixed binary |
+| Transport | Package | Native implementation |
+|-----------|---------|-----------------------|
+| TCP | `@galaxy-stack/orbit-microservices-tcp` | Newline-delimited JSON over Bun TCP |
 | Redis | `@galaxy-stack/orbit-microservices-redis` | RESP + Pub/Sub |
-| NATS | `@galaxy-stack/orbit-microservices-nats` | Text protocol |
+| NATS | `@galaxy-stack/orbit-microservices-nats` | Text protocol + queue groups/wildcards |
 | RabbitMQ | `@galaxy-stack/orbit-microservices-rmq` | AMQP 0-9-1 |
-| Kafka | `@galaxy-stack/orbit-microservices-kafka` | Binary protocol |
-| gRPC | `@galaxy-stack/orbit-microservices-grpc` | HTTP/2 + Protobuf |
+| Kafka | `@galaxy-stack/orbit-microservices-kafka` | Binary protocol + consumer groups |
+| gRPC | `@galaxy-stack/orbit-microservices-grpc` | HTTP/2 + message framing |
+
+Each transport package exports a `<Name>Server` and `<Name>Client` class (e.g. `TcpServer`/`TcpClient`) and registers itself in the transport registry when imported.
 
 ## Creating a Microservice
 
+`MicroserviceFactory.create({ transport, options })` creates a server for a registered transport:
+
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { TcpTransport } from '@galaxy-stack/orbit-microservices-tcp';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
-async function bootstrap() {
-  const app = await BunFactory.createMicroservice(AppModule, {
-    transport: new TcpTransport({
-      host: '0.0.0.0',
-      port: 4000,
-    }),
-  });
+const server = MicroserviceFactory.create({
+  transport: Transport.TCP,
+  options: {
+    host: '0.0.0.0',
+    port: 4000,
+  },
+});
 
-  await app.listen();
-  console.log('Microservice running on port 4000');
-}
+server.addHandler('sum', async (data: { a: number; b: number }) => data.a + data.b);
+await server.listen();
+console.log('Microservice running on port', server.getPort());
 ```
+
+The base `Server` class provides `addHandler(pattern, handler, isEventHandler?)`, `getHandlers()`, `getHandlerByPattern(pattern)`; each transport implements `listen(callback?)` and `close()`.
 
 ## Message Patterns
 
-### Request-Response
+Decorators live in `@galaxy-stack/orbit-microservices` and record pattern metadata on the class; wire them to a server with `server.bindHandlers(instance)` (protected — use from a subclass or `addHandler`):
 
 ```typescript
-import { Controller, MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+import { MessagePattern, EventPattern, Payload, Ctx } from '@galaxy-stack/orbit-microservices';
 
-@Controller()
-export class MathController {
+export class MathHandler {
   @MessagePattern('sum')
   sum(@Payload() data: { a: number; b: number }) {
     return data.a + data.b;
   }
 
-  @MessagePattern({ cmd: 'multiply' })
-  multiply(@Payload() data: { a: number; b: number }) {
-    return data.a * data.b;
-  }
-}
-```
-
-### Event-Based
-
-```typescript
-import { Controller, EventPattern, Payload } from '@galaxy-stack/orbit-microservices';
-
-@Controller()
-export class NotificationController {
   @EventPattern('user.created')
-  handleUserCreated(@Payload() data: { userId: string }) {
-    console.log('User created:', data.userId);
-    // No response returned for events
-  }
-
-  @EventPattern('order.*')
-  handleOrderEvents(@Payload() data: any, @Ctx() context: any) {
-    console.log('Order event:', context.pattern, data);
+  handleUserCreated(@Payload() data: { userId: string }, @Ctx() context: any) {
+    console.log('User created:', data.userId, context.getPattern());
   }
 }
 ```
+
+The `MessageContext` passed to handlers exposes `getPattern()`, `getData<T>()` and `getArgs()`.
 
 ## Client Proxy
 
 ### Sending Messages
+
+`ClientProxy.send(pattern, data)` returns `Promise<T>` and `ClientProxy.emit(pattern, data)` is fire-and-forget:
 
 ```typescript
 import { Injectable, Inject } from '@galaxy-stack/orbit-core';
@@ -88,7 +77,7 @@ export class MathService {
   ) {}
 
   async sum(a: number, b: number): Promise<number> {
-    return this.client.send('sum', { a, b });
+    return this.client.send<number>('sum', { a, b });
   }
 
   emitEvent(data: any): void {
@@ -97,11 +86,12 @@ export class MathService {
 }
 ```
 
-### Registering Client
+### Registering Clients
 
 ```typescript
 import { Module } from '@galaxy-stack/orbit-core';
 import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
 @Module({
   imports: [
@@ -120,41 +110,25 @@ import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
 export class AppModule {}
 ```
 
-## Hybrid Applications
-
-Run HTTP and microservice together:
-
-```typescript
-const app = await BunFactory.create(AppModule);
-
-app.connectMicroservice({
-  transport: new TcpTransport({ port: 4000 }),
-});
-
-await app.startAllMicroservices();
-await app.listen(3000);
-```
+`ClientsModule.registerAsync([{ name, useFactory, inject? }])` is also available; `useFactory` returns `{ transport?, options? }`.
 
 ## Transport-Specific Features
 
 ### Redis Pub/Sub
 
 ```typescript
-import { RedisTransport } from '@galaxy-stack/orbit-microservices-redis';
+import { RedisServer, RedisClient } from '@galaxy-stack/orbit-microservices-redis';
 
-const transport = new RedisTransport({
-  host: 'localhost',
-  port: 6379,
-  // Uses RESP protocol natively
-});
+const server = new RedisServer({ host: 'localhost', port: 6379 });
+const client = new RedisClient({ host: 'localhost', port: 6379 });
 ```
 
 ### NATS Queue Groups
 
 ```typescript
-import { NatsTransport } from '@galaxy-stack/orbit-microservices-nats';
+import { NatsServer } from '@galaxy-stack/orbit-microservices-nats';
 
-const transport = new NatsTransport({
+const server = new NatsServer({
   servers: ['nats://localhost:4222'],
   queue: 'my-queue-group',
 });
@@ -163,23 +137,39 @@ const transport = new NatsTransport({
 ### Kafka Consumer Groups
 
 ```typescript
-import { KafkaTransport } from '@galaxy-stack/orbit-microservices-kafka';
+import { KafkaServer } from '@galaxy-stack/orbit-microservices-kafka';
 
-const transport = new KafkaTransport({
+const server = new KafkaServer({
   brokers: ['localhost:9092'],
   groupId: 'my-consumer-group',
   clientId: 'my-client',
 });
 ```
 
-### RabbitMQ with Acknowledgments
+### RabbitMQ
 
 ```typescript
-import { RmqTransport } from '@galaxy-stack/orbit-microservices-rmq';
+import { RmqServer } from '@galaxy-stack/orbit-microservices-rmq';
 
-const transport = new RmqTransport({
-  urls: ['amqp://localhost:5672'],
+const server = new RmqServer({
+  host: 'localhost',
+  port: 5672,
+  username: 'guest',
+  password: 'guest',
   queue: 'my-queue',
-  noAck: false, // Manual acknowledgment
+  noAck: false,
 });
 ```
+
+### gRPC
+
+```typescript
+import { GrpcServer, GrpcClient } from '@galaxy-stack/orbit-microservices-grpc';
+
+const server = new GrpcServer({ host: '0.0.0.0', port: 50051, package: 'users', insecure: true });
+server.addHandler('UsersService/FindOne', async (data: { id: number }) => ({ id: data.id }));
+const client = new GrpcClient({ host: 'localhost', port: 50051, package: 'users' });
+await client.send('UsersService/FindOne', { id: 1 });
+```
+
+> There is no `Transport` class or `createMicroservice`/`connectMicroservice` on core — use `MicroserviceFactory` or each transport package's server/client classes directly.

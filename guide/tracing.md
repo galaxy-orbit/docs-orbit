@@ -4,91 +4,121 @@ OpenTelemetry-based tracing with `@galaxy-stack/orbit-observability`.
 
 ## Setup
 
-```typescript
-import { Module } from '@galaxy-stack/orbit-common';
-import { ObservabilityModule } from '@galaxy-stack/orbit-observability';
-
-@Module({
-  imports: [
-    ObservabilityModule.forRoot({
-      tracing: {
-        serviceName: 'my-service',
-        exporter: 'jaeger',
-        endpoint: 'http://localhost:14268/api/traces',
-      },
-    }),
-  ],
-})
-export class AppModule {}
-```
-
-## Automatic Tracing
-
-HTTP requests, database queries, and external calls are traced automatically.
+`@galaxy-stack/orbit-observability` has no `ObservabilityModule`; initialize the tracer with `initTracer()` before calling `getTracer()`/`trace()`:
 
 ```typescript
-@Injectable()
-export class UsersService {
-  async getUser(id: number) {
-    // This method call is automatically traced
-    return this.usersRepo.findById(id);
-  }
-}
+import {
+  initTracer,
+  BatchExporter,
+  AlwaysSampler,
+  ConsoleExporter,
+} from '@galaxy-stack/orbit-observability';
+
+initTracer({
+  serviceName: 'my-service',
+  serviceVersion: '1.0.0',
+  environment: process.env.NODE_ENV,
+  exporter: process.env.NODE_ENV === 'production'
+    ? new BatchExporter({
+        endpoint: process.env.OTEL_ENDPOINT ?? 'http://localhost:4318/v1/traces',
+        headers: { Authorization: `Bearer ${process.env.OTEL_TOKEN}` },
+        batchSize: 100,
+      })
+    : new ConsoleExporter(),
+  sampler: new AlwaysSampler(),
+});
 ```
+
+`TracerOptions`: `{ serviceName, serviceVersion?, environment?, exporter?: SpanExporter, sampler?: Sampler }`. `BatchExporter` sends batched JSON `{ spans: [...] }` to `endpoint`; `ConsoleExporter` prints each span as JSON; `AlwaysSampler`/`RatioSampler(ratio)` control sampling. The tracer flushes every 5 seconds while an exporter is configured.
 
 ## Custom Spans
 
+`getTracer()` returns the global tracer; `trace(name, fn)` runs `fn` inside a self-ending span. The tracer exposes `startSpan(options)` and `withSpan(options, fn)`:
+
 ```typescript
-import { Span, InjectTracer, Tracer } from '@galaxy-stack/orbit-observability';
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { getTracer, trace, Span } from '@galaxy-stack/orbit-observability';
 
 @Injectable()
 export class OrdersService {
-  constructor(@InjectTracer() private tracer: Tracer) {}
+  constructor(private readonly tracer = getTracer()) {}
 
-  @Span('processOrder')
   async processOrder(orderId: number) {
-    const span = this.tracer.startSpan('validateOrder');
-    await this.validate(orderId);
-    span.end();
+    const span = this.tracer.startSpan({ name: 'processOrder', kind: 'internal' });
+    try {
+      await this.validate(orderId);
+      await this.processPayment(orderId);
+      span.setStatus({ code: 'ok' });
+    } catch (error) {
+      span.setStatus({ code: 'error', message: (error as Error).message });
+      span.addEvent('order.failed', { orderId });
+      throw error;
+    } finally {
+      span.end();
+    }
+  }
 
-    const paymentSpan = this.tracer.startSpan('processPayment');
-    await this.processPayment(orderId);
-    paymentSpan.end();
+  fetchUser(id: number) {
+    return trace('fetchUser', (span) => {
+      span.setAttribute('user.id', id);
+      return this.usersRepo.findById(id);
+    });
   }
 }
 ```
 
-## Adding Attributes
+`SpanOptions`: `{ name, kind?, attributes?, parentContext? }`; `SpanKind`: `'internal' | 'server' | 'client' | 'producer' | 'consumer'`. `Span` has `setAttribute`, `addEvent`, `setStatus({ code: 'unset' | 'ok' | 'error', message? })`, `end()`. The tracer has `getActiveSpan()`, `flush()`, `shutdown()`.
 
-```typescript
-@Span('fetchUser')
-async fetchUser(id: number) {
-  const span = this.tracer.getCurrentSpan();
-  span?.setAttribute('user.id', id);
-  
-  const user = await this.usersRepo.findById(id);
-  
-  span?.setAttribute('user.role', user.role);
-  return user;
-}
-```
+There is no `@Span()` decorator or `@InjectTracer()` — get the tracer via `getTracer()` or inject the `Tracer` instance (e.g. provider `{ provide: Tracer, useFactory: getTracer }`).
 
-## Error Recording
+## Recording Errors
 
 ```typescript
 try {
   await this.riskyOperation();
 } catch (error) {
-  const span = this.tracer.getCurrentSpan();
-  span?.recordException(error);
-  span?.setStatus({ code: SpanStatusCode.ERROR });
+  const span = this.tracer.getActiveSpan();
+  span?.setStatus({ code: 'error', message: (error as Error).message });
   throw error;
 }
 ```
 
+## Logging with correlation
+
+The observability logger provides `createRequestLogger` / `getLogger` / `log` plus correlation helpers `generateCorrelationId`, `getCorrelationId`, `setCorrelationId`, `clearCorrelationId`, `Logger`, `initLogger`:
+
+```typescript
+import {
+  createRequestLogger,
+  generateCorrelationId,
+  setCorrelationId,
+  getLogger,
+} from '@galaxy-stack/orbit-observability';
+
+const requestLogger = createRequestLogger(getLogger()); // middleware (request, next) logging each request
+app.use(requestLogger);
+
+setCorrelationId(generateCorrelationId());
+getLogger().info('Handling request');
+```
+
 ## Exporters
 
-- **Jaeger**: `exporter: 'jaeger'`
-- **Zipkin**: `exporter: 'zipkin'`
-- **OTLP**: `exporter: 'otlp'`
-- **Console**: `exporter: 'console'` (development)
+- **Console**: `new ConsoleExporter()` — development/debug
+- **HTTP batch**: `new BatchExporter({ endpoint, headers?, batchSize? })` — sends JSON to an OTLP/HTTP collector
+- Implement `SpanExporter` with `export(spans)` and `shutdown()` to integrate Jaeger/Zipkin/OTLP.
+
+## Exports (tracing)
+
+```typescript
+export {
+  initTracer,
+  getTracer,
+  trace,
+  Tracer,
+  ConsoleExporter,
+  BatchExporter,
+  AlwaysSampler,
+  RatioSampler,
+};
+```

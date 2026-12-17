@@ -17,7 +17,7 @@ import { DatabaseModule } from '@galaxy-stack/orbit-database';
 @Module({
   imports: [
     DatabaseModule.forRoot({
-      type: 'postgresql',
+      type: 'postgres',
       url: process.env.DATABASE_URL,
     }),
   ],
@@ -27,11 +27,16 @@ export class AppModule {}
 
 ## Cơ sở dữ liệu được hỗ trợ
 
-- **PostgreSQL** (`type: 'postgresql'`)
-- **MySQL** (`type: 'mysql'`)
-- **SQLite** (`type: 'sqlite'`)
-- **LibSQL/Turso** (`type: 'libsql'`)
-- **MongoDB** (`type: 'mongodb'`)
+- **PostgreSQL** (`type: 'postgres'`) — driver `pg` hoặc `postgres`
+- **MySQL** (`type: 'mysql'`) — driver `mysql2`
+- **SQLite** (`type: 'sqlite'`) — `bun:sqlite` gốc
+- **LibSQL/Turso** (`type: 'libsql'`) — `@libsql/client`
+- **MongoDB** (`type: 'mongodb'`) — driver `mongodb`
+
+`DatabaseModule.forRoot(options)` nhận `{ type, url?, host?, port?, database?, username?, password?, ssl?, pool?, logging?, isGlobal? }`. `DatabaseModule.forRootAsync({ useFactory, inject?, imports?, isGlobal? })` cũng có sẵn. Module cung cấp `DATA_SOURCE` (một `BunDataSource`) và alias `BunDataSource`.
+
+::: info Phạm vi test
+Unit test kiểm tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`). **Test PostgreSQL/MySQL/MongoDB/LibSQL với server thật chưa nằm trong bộ mặc định** — hãy chạy thử các truy vấn bạn phụ thuộc trên database của bạn trước khi lên production.
 
 ## Định nghĩa Schema
 
@@ -50,40 +55,62 @@ export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 ```
 
-## Mẫu Repository
+## Entity & Repository
+
+Định nghĩa entity bằng `@Entity()` / `@Column()`, đăng ký bảng Drizzle qua `DatabaseModule.forFeature()`, rồi inject `DATA_SOURCE` và lấy `Repository<T>` bằng `getRepository()`:
 
 ```typescript
-import { Injectable } from '@galaxy-stack/orbit-core';
-import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
-import { users, User, NewUser } from './schema/user';
-import { eq } from 'drizzle-orm';
+import { Inject, Injectable, Module } from '@galaxy-stack/orbit-core';
+import {
+  BunDataSource,
+  Column,
+  DATA_SOURCE,
+  DatabaseModule,
+  Entity,
+  PrimaryGeneratedColumn,
+  Repository,
+} from '@galaxy-stack/orbit-database';
+import { users } from './schema';
+
+@Entity('users')
+export class User {
+  @PrimaryGeneratedColumn('increment')
+  id!: number;
+
+  @Column()
+  email!: string;
+
+  @Column({ nullable: true })
+  name?: string;
+}
+
+@Module({
+  imports: [
+    DatabaseModule.forRoot({ type: 'postgres', url: process.env.DATABASE_URL }),
+    DatabaseModule.forFeature([User], new Map([[User, users]])),
+  ],
+})
+export class AppModule {}
 
 @Injectable()
-export class UserRepository extends Repository<typeof users> {
-  constructor(@InjectRepository(users) repository: Repository<typeof users>) {
-    super(repository);
+export class UserRepository {
+  private readonly repo: Repository<User>;
+
+  constructor(@Inject(DATA_SOURCE) dataSource: BunDataSource) {
+    this.repo = dataSource.getRepository(User);
   }
 
-  async findByEmail(email: string): Promise<User | undefined> {
-    const result = await this.db
-      .select()
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
-    
-    return result[0];
-  }
-
-  async create(data: NewUser): Promise<User> {
-    const result = await this.db
-      .insert(users)
-      .values(data)
-      .returning();
-    
-    return result[0];
-  }
+  findAll() { return this.repo.findAll(); }
+  findById(id: number) { return this.repo.findOne(id); }
+  findBy(where: Partial<User>) { return this.repo.findBy(where); }
+  create(data: Partial<User>) { return this.repo.create(data); }
+  update(id: number, data: Partial<User>) { return this.repo.update(id, data); }
+  delete(id: number) { return this.repo.delete(id); }
+  count(where?: Partial<User>) { return this.repo.count(where); }
 }
 ```
+
+`Repository<T>` có: `findAll()`, `findOne(id)`, `findBy(where)`, `create(entity)`, `update(id, entity)`, `delete(id)`, `count(where?)`. `DrizzleRepository<T>` (và `BaseRepository<T>`) là cài đặt mặc định. Có thể lấy repository qua `dataSource.getRepository(User)` sau khi bảng đã đăng ký bằng `forFeature`.
 
 ## Sử dụng trong Service
 
@@ -97,7 +124,7 @@ export class UserService {
   }
 
   findOne(id: number) {
-    return this.userRepository.findById(id);
+    return this.userRepository.findOne(id);
   }
 
   create(data: NewUser) {
@@ -108,23 +135,38 @@ export class UserService {
 
 ## Giao dịch
 
+Dùng decorator `@Transactional()` trên service có thuộc tính `dataSource` (decorator đổi `this.dataSource` sang bản giao dịch trong suốt thời gian chạy phương thức):
+
 ```typescript
-import { Transaction } from '@galaxy-stack/orbit-database';
+import { Inject, Injectable } from '@galaxy-stack/orbit-core';
+import { BunDataSource, DATA_SOURCE, Transactional } from '@galaxy-stack/orbit-database';
 
 @Injectable()
 export class OrderService {
-  constructor(
-    private orderRepository: OrderRepository,
-    private inventoryRepository: InventoryRepository,
-  ) {}
+  constructor(@Inject(DATA_SOURCE) readonly dataSource: BunDataSource) {}
 
-  @Transaction()
-  async createOrder(data: CreateOrderDto) {
-    const order = await this.orderRepository.create(data);
-    await this.inventoryRepository.decrementStock(data.productId, data.quantity);
+  @Transactional()
+  async createOrder(dto: CreateOrderDto) {
+    const order = await this.dataSource.getRepository(Order).create(dto);
+    await this.dataSource.getRepository(Inventory).update(dto.productId, { stock: dto.quantity - 1 });
     return order;
   }
 }
+```
+
+`@Transactional(options?)` nhận `{ isolationLevel?: 'read uncommitted' | 'read committed' | 'repeatable read' | 'serializable', readOnly?: boolean }`.
+
+Giao dịch thủ công:
+
+```typescript
+return this.dataSource.transaction(async (tx) => {
+  const order = await tx.getRepository(Order).create(dto);
+  await tx.query('UPDATE inventory SET stock = stock - $1 WHERE product_id = $2', [
+    dto.quantity,
+    dto.productId,
+  ]);
+  return order;
+}, { isolationLevel: 'serializable' });
 ```
 
 ## Di chuyển (Migration)
@@ -142,19 +184,41 @@ bun run drizzle-kit migrate
 
 ## Truy vấn thô
 
+`dataSource.query(sql, params?)` chạy SQL tham số hoá trên driver bên dưới; `dataSource.getDrizzle()` trả về instance Drizzle để dùng query builder:
+
 ```typescript
 @Injectable()
 export class ReportService {
-  constructor(@InjectDatabase() private db: Database) {}
+  constructor(@Inject(DATA_SOURCE) private dataSource: BunDataSource) {}
 
   async getStats() {
-    return this.db.execute(sql`
-      SELECT 
-        COUNT(*) as total,
-        DATE(created_at) as date
-      FROM users
-      GROUP BY DATE(created_at)
-    `);
+    return this.dataSource.query<{ total: number; date: string }>(
+      `SELECT COUNT(*) as total, DATE(created_at) as date
+       FROM users
+       WHERE created_at > NOW() - INTERVAL '30 days'
+       GROUP BY DATE(created_at)`,
+    );
   }
 }
+```
+
+## Xuất khẩu
+
+```typescript
+export {
+  DatabaseModule,
+  DATA_SOURCE,
+  DATABASE_OPTIONS,
+  BunDataSource,
+  createDataSource,
+  Entity,
+  Column,
+  PrimaryKey,
+  PrimaryGeneratedColumn,
+  InjectRepository,
+  Transactional,
+  BaseRepository,
+  Repository,
+  DrizzleRepository,
+};
 ```

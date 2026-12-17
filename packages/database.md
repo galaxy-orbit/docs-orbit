@@ -12,11 +12,15 @@ bun add @galaxy-stack/orbit-database drizzle-orm
 
 | Database | Driver |
 |----------|--------|
-| PostgreSQL | `drizzle-orm/postgres-js` |
+| PostgreSQL | `drizzle-orm/node-postgres` or `drizzle-orm/postgres-js` |
 | MySQL | `drizzle-orm/mysql2` |
-| SQLite | `drizzle-orm/better-sqlite3` |
+| SQLite | `drizzle-orm/bun-sqlite` (Bun native SQLite) |
 | LibSQL | `drizzle-orm/libsql` |
 | MongoDB | Native driver |
+
+::: info Test coverage
+Unit tests run the repository layer against in-memory SQLite (`bun:sqlite`). Live PostgreSQL/MySQL/LibSQL/MongoDB tests are not part of the default suite yet — validate driver-specific behaviour against your own database before production.
+:::
 
 ## Setup
 
@@ -29,7 +33,7 @@ import { DatabaseModule } from '@galaxy-stack/orbit-database';
 @Module({
   imports: [
     DatabaseModule.forRoot({
-      type: 'postgresql',
+      type: 'postgres',
       url: process.env.DATABASE_URL,
     }),
   ],
@@ -42,7 +46,7 @@ export class AppModule {}
 ```typescript
 DatabaseModule.forRoot({
   type: 'sqlite',
-  database: './data.db',
+  database: './data.db', // or ':memory:'
 })
 ```
 
@@ -53,9 +57,21 @@ DatabaseModule.forRoot({
   type: 'mysql',
   host: 'localhost',
   port: 3306,
-  user: 'root',
+  username: 'root',
   password: 'password',
   database: 'mydb',
+})
+```
+
+### Async Configuration
+
+```typescript
+DatabaseModule.forRootAsync({
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => ({
+    type: 'postgres',
+    url: config.get('DATABASE_URL'),
+  }),
 })
 ```
 
@@ -79,104 +95,121 @@ export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;
 ```
 
-## Repository
+## Entities & Repository
+
+Define entity classes with `@Entity()` / `@Column()` and register their Drizzle tables with `DatabaseModule.forFeature()`. Then inject the `DATA_SOURCE` token (a `BunDataSource`) and obtain a typed `Repository<T>` via `getRepository()`:
 
 ```typescript
-import { Injectable } from '@galaxy-stack/orbit-core';
-import { InjectDatabase, Repository } from '@galaxy-stack/orbit-database';
-import { users, User, NewUser } from './schema';
-import { eq, desc, like } from 'drizzle-orm';
+import { Inject, Injectable, Module } from '@galaxy-stack/orbit-core';
+import {
+  BunDataSource,
+  Column,
+  DATA_SOURCE,
+  DatabaseModule,
+  Entity,
+  PrimaryGeneratedColumn,
+  Repository,
+} from '@galaxy-stack/orbit-database';
+import { users } from './schema';
+
+@Entity('users')
+export class User {
+  @PrimaryGeneratedColumn('increment')
+  id!: number;
+
+  @Column()
+  email!: string;
+
+  @Column({ nullable: true })
+  name?: string;
+}
+
+@Module({
+  imports: [
+    DatabaseModule.forRoot({ type: 'postgres', url: process.env.DATABASE_URL }),
+    DatabaseModule.forFeature([User], new Map([[User, users]])),
+  ],
+})
+export class AppModule {}
 
 @Injectable()
 export class UserRepository {
-  constructor(@InjectDatabase() private db: Database) {}
+  private readonly repo: Repository<User>;
 
-  async findAll(): Promise<User[]> {
-    return this.db.select().from(users);
+  constructor(@Inject(DATA_SOURCE) dataSource: BunDataSource) {
+    this.repo = dataSource.getRepository(User);
   }
 
-  async findById(id: number): Promise<User | undefined> {
-    const result = await this.db
-      .select()
-      .from(users)
-      .where(eq(users.id, id))
-      .limit(1);
-    return result[0];
+  findAll(): Promise<User[]> {
+    return this.repo.findAll();
   }
 
-  async findByEmail(email: string): Promise<User | undefined> {
-    const result = await this.db
-      .select()
-      .from(users)
-      .where(eq(users.email, email))
-      .limit(1);
-    return result[0];
+  findById(id: number): Promise<User | null> {
+    return this.repo.findOne(id);
   }
 
-  async create(data: NewUser): Promise<User> {
-    const result = await this.db
-      .insert(users)
-      .values(data)
-      .returning();
-    return result[0];
+  findBy(where: Partial<User>): Promise<User[]> {
+    return this.repo.findBy(where);
   }
 
-  async update(id: number, data: Partial<NewUser>): Promise<User> {
-    const result = await this.db
-      .update(users)
-      .set({ ...data, updatedAt: new Date() })
-      .where(eq(users.id, id))
-      .returning();
-    return result[0];
+  create(data: Partial<User>): Promise<User> {
+    return this.repo.create(data);
   }
 
-  async delete(id: number): Promise<void> {
-    await this.db.delete(users).where(eq(users.id, id));
+  update(id: number, data: Partial<User>): Promise<User | null> {
+    return this.repo.update(id, data);
   }
 
-  async search(query: string): Promise<User[]> {
-    return this.db
-      .select()
-      .from(users)
-      .where(like(users.name, `%${query}%`))
-      .orderBy(desc(users.createdAt));
+  delete(id: number): Promise<boolean> {
+    return this.repo.delete(id);
+  }
+
+  count(where?: Partial<User>): Promise<number> {
+    return this.repo.count(where);
   }
 }
 ```
 
+The built-in `DrizzleRepository<T>` (and the `BaseRepository<T>` base class) implement the full `Repository<T>` interface: `findAll`, `findOne`, `findBy`, `create`, `update`, `delete`, `count`. For raw Drizzle access use `DrizzleRepository` directly (`getQueryBuilder()`, `getRawDb()`, `getTable()`) or `dataSource.getDrizzle()`.
+
 ## Transactions
 
+Use the `@Transactional()` decorator on a service that exposes its `dataSource` property. The decorator wraps the call in `dataSource.transaction()` and swaps `this.dataSource` for the transactional `BunDataSource` for the duration of the method:
+
 ```typescript
-import { Transaction } from '@galaxy-stack/orbit-database';
+import { Inject, Injectable } from '@galaxy-stack/orbit-core';
+import { BunDataSource, DATA_SOURCE, Transactional } from '@galaxy-stack/orbit-database';
 
 @Injectable()
 export class OrderService {
-  constructor(
-    private orderRepository: OrderRepository,
-    private inventoryRepository: InventoryRepository,
-  ) {}
+  constructor(@Inject(DATA_SOURCE) readonly dataSource: BunDataSource) {}
 
-  @Transaction()
+  @Transactional()
   async createOrder(dto: CreateOrderDto) {
-    // All operations in same transaction
-    const order = await this.orderRepository.create(dto);
-    await this.inventoryRepository.decrementStock(dto.productId, dto.quantity);
+    const orders = this.dataSource.getRepository(Order);
+    const inventory = this.dataSource.getRepository(Inventory);
+    const order = await orders.create(dto);
+    await inventory.update(dto.productId, { stock: dto.quantity - 1 });
     return order;
   }
 }
 ```
 
+`@Transactional(options?: TransactionOptions)` accepts `{ isolationLevel?: 'read uncommitted' | 'read committed' | 'repeatable read' | 'serializable', readOnly?: boolean }`.
+
 ### Manual Transactions
 
 ```typescript
 async createOrder(dto: CreateOrderDto) {
-  return this.db.transaction(async (tx) => {
-    const order = await tx.insert(orders).values(dto).returning();
-    await tx.update(inventory)
-      .set({ stock: sql`stock - ${dto.quantity}` })
-      .where(eq(inventory.productId, dto.productId));
-    return order[0];
-  });
+  return this.dataSource.transaction(async (tx) => {
+    const orders = tx.getRepository(Order);
+    const order = await orders.create(dto);
+    await tx.query('UPDATE inventory SET stock = stock - $1 WHERE product_id = $2', [
+      dto.quantity,
+      dto.productId,
+    ]);
+    return order;
+  }, { isolationLevel: 'serializable' });
 }
 ```
 
@@ -195,20 +228,16 @@ bun run drizzle-kit drop
 
 ## Raw SQL
 
-```typescript
-import { sql } from 'drizzle-orm';
+`BunDataSource.query()` runs parameterized SQL against the underlying driver; `getDrizzle()` exposes the Drizzle instance for query-builder access:
 
-async getStats() {
-  return this.db.execute(sql`
-    SELECT 
-      COUNT(*) as total,
-      DATE(created_at) as date
-    FROM users
-    WHERE created_at > NOW() - INTERVAL '30 days'
-    GROUP BY DATE(created_at)
-    ORDER BY date DESC
-  `);
-}
+```typescript
+const rows = await this.dataSource.query<{ total: number; date: string }>(
+  `SELECT COUNT(*) as total, DATE(created_at) as date
+   FROM users
+   WHERE created_at > NOW() - INTERVAL '30 days'
+   GROUP BY DATE(created_at)
+   ORDER BY date DESC`,
+);
 ```
 
 ## Exports
@@ -216,9 +245,18 @@ async getStats() {
 ```typescript
 export {
   DatabaseModule,
-  InjectDatabase,
+  DATA_SOURCE,
+  DATABASE_OPTIONS,
+  BunDataSource,
+  createDataSource,
   Repository,
-  Transaction,
-  Database,
+  BaseRepository,
+  DrizzleRepository,
+  Entity,
+  Column,
+  PrimaryKey,
+  PrimaryGeneratedColumn,
+  InjectRepository,
+  Transactional,
 };
 ```

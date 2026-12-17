@@ -5,10 +5,10 @@ Giao thức Redis pub/sub cho microservices.
 ## Thiết lập máy chủ
 
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { Transport } from '@galaxy-stack/orbit-microservices';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-redis';
 
-const app = await BunFactory.createMicroservice(AppModule, {
+const server = MicroserviceFactory.create({
   transport: Transport.REDIS,
   options: {
     host: 'localhost',
@@ -17,13 +17,22 @@ const app = await BunFactory.createMicroservice(AppModule, {
   },
 });
 
-await app.listen();
+server.addHandler('orders.process', async (data: ProcessOrderDto) => {
+  const result = await ordersService.process(data);
+  return { success: true, orderId: result.id };
+});
+server.addHandler('payments.completed', async (payment: Payment) => {
+  await ordersService.markPaid(payment.orderId);
+}, true);
+
+await server.listen();
 ```
 
 ## Trình xử lý tin nhắn
 
 ```typescript
-@Controller()
+import { MessagePattern, EventPattern, Payload } from '@galaxy-stack/orbit-microservices';
+
 export class OrdersHandler {
   @MessagePattern('orders.process')
   async processOrder(@Payload() data: ProcessOrderDto) {
@@ -41,6 +50,10 @@ export class OrdersHandler {
 ## Cấu hình Client
 
 ```typescript
+import { Module } from '@galaxy-stack/orbit-core';
+import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-redis';
+
 @Module({
   imports: [
     ClientsModule.register([
@@ -63,14 +76,15 @@ export class AppModule {}
 ## Yêu cầu/Phản hồi
 
 ```typescript
+import { Injectable, Inject } from '@galaxy-stack/orbit-core';
+import { ClientProxy } from '@galaxy-stack/orbit-microservices';
+
 @Injectable()
 export class PaymentsService {
   constructor(@Inject('ORDERS_SERVICE') private client: ClientProxy) {}
 
   async processPayment(orderId: number) {
-    const order = await firstValueFrom(
-      this.client.send('orders.get', { orderId })
-    );
+    const order = await this.client.send('orders.get', { orderId });
     
     const payment = await this.createPayment(order);
     

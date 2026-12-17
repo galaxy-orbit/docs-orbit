@@ -12,60 +12,79 @@ bun add @galaxy-stack/orbit-logger
 
 ```typescript
 import { Module } from '@galaxy-stack/orbit-common';
-import { LoggerModule } from '@galaxy-stack/orbit-logger';
+import {
+  LoggerModule,
+  ConsoleTransport,
+  FileTransport,
+  JsonFormatter,
+} from '@galaxy-stack/orbit-logger';
 
 @Module({
   imports: [
     LoggerModule.forRoot({
       level: 'info',
-      format: 'json',
-      transports: ['console'],
+      formatter: new JsonFormatter(),
+      transports: [
+        new ConsoleTransport(),
+        new FileTransport({ filename: 'app.log', maxSize: 10 * 1024 * 1024, maxFiles: 5 }),
+      ],
+      timestampFormat: 'iso',
+      correlationIdHeader: 'x-correlation-id',
     }),
   ],
 })
 export class AppModule {}
 ```
 
-## Sử dụng Logger
+`LoggerModule.forRoot(options?)` toàn cục theo mặc định (`global: true`, tắt bằng `global: false`) và cung cấp/export `LoggerService` + `LOGGER_OPTIONS`. `LoggerModule.forRootAsync({ useFactory, inject?, global? })` dựng options từ DI. `LoggerModule.forFeature(context)` cung cấp và export `LOGGER_<context>` — một `LoggerService` con mang context đó; dùng với `@Inject('LOGGER_UsersService')` hoặc đơn giản là `logger.child('UsersService')`. `@InjectLogger(context)` là helper metadata; inject `LoggerService` là đường đi đáng tin cậy.
+
+## Sử dụng LoggerService
 
 ```typescript
 import { Injectable } from '@galaxy-stack/orbit-common';
-import { Logger } from '@galaxy-stack/orbit-logger';
+import { LoggerService } from '@galaxy-stack/orbit-logger';
 
 @Injectable()
 export class UsersService {
-  private readonly logger = new Logger(UsersService.name);
+  constructor(private readonly logger: LoggerService) {}
 
   async createUser(data: CreateUserDto) {
-    this.logger.log('Đang tạo người dùng', { email: data.email });
-    
+    this.logger.info('Đang tạo người dùng', { email: data.email });
+
     try {
       const user = await this.usersRepo.create(data);
-      this.logger.log('Người dùng đã tạo', { userId: user.id });
+      this.logger.info('Người dùng đã tạo', { userId: user.id });
       return user;
     } catch (error) {
-      this.logger.error('Không thể tạo người dùng', error.stack, { email: data.email });
+      this.logger.error('Không thể tạo người dùng', error as Error, { email: data.email });
       throw error;
     }
   }
 }
 ```
 
+`LoggerService` cũng có thể được khởi tạo trực tiếp: `new LoggerService({ context: 'UsersService', level: 'debug' })`. Phương thức: `trace`, `debug`, `info`, `warn`, `error(message, error?, data?)`, `fatal(message, error?, data?)`, `log(level, message, data?, error?)`, `child(context, correlationId?)`, `setContext(context)` (chainable), `setCorrelationId(id)` (chainable), `startTimer()`, `time(label, fn)`. Không có lớp `Logger` trong package này — dùng `LoggerService`; package riêng `@galaxy-stack/orbit-observability` có `Logger` nhẹ kèm helper tương quan.
+
 ## Mức độ Log
 
 ```typescript
-this.logger.verbose('Thông tin debug chi tiết');  // Mức 0
-this.logger.debug('Thông tin debug');             // Mức 1
-this.logger.log('Thông tin chung');               // Mức 2
-this.logger.warn('Thông báo cảnh báo');           // Mức 3
-this.logger.error('Lỗi xảy ra', stack);          // Mức 4
-this.logger.fatal('Lỗi nghiêm trọng');            // Mức 5
+this.logger.trace('Thông tin trace chi tiết');
+this.logger.debug('Thông tin debug');
+this.logger.info('Thông tin chung');
+this.logger.warn('Thông báo cảnh báo');
+this.logger.error('Lỗi xảy ra', error);          // Error hoặc object dữ liệu
+this.logger.fatal('Lỗi nghiêm trọng', error);
+
+// Overload mức chung:
+this.logger.log('info', 'Đơn hàng đã xử lý', { orderId: order.id });
 ```
+
+`LogLevel` gồm `'trace' | 'debug' | 'info' | 'warn' | 'error' | 'fatal'`.
 
 ## Ghi log có cấu trúc
 
 ```typescript
-this.logger.log('Đơn hàng đã xử lý', {
+this.logger.info('Đơn hàng đã xử lý', {
   orderId: order.id,
   userId: order.userId,
   total: order.total,
@@ -73,34 +92,57 @@ this.logger.log('Đơn hàng đã xử lý', {
 });
 ```
 
+## Ngữ cảnh, logger con & ID tương quan
+
+```typescript
+const requestLogger = this.logger.child('Request', correlationId);
+requestLogger.setContext('OrdersService');
+this.logger.setCorrelationId(request.headers.get('x-correlation-id') ?? '');
+```
+
 ## Tùy chọn cấu hình
 
 ```typescript
 LoggerModule.forRoot({
-  level: 'info',              // Mức log tối thiểu
-  format: 'json',             // 'json' | 'pretty' | 'simple'
-  timestamp: true,            // Bao gồm dấu thời gian
-  context: true,              // Bao gồm tên ngữ cảnh
-  transports: ['console'],    // Đầu ra mục tiêu
-  redact: ['password', 'token'], // Trường cần che giấu
+  level: 'info',                     // Mức log tối thiểu
+  context: 'App',                    // Tên ngữ cảnh mặc định
+  formatter: new JsonFormatter(),    // JsonFormatter | PrettyFormatter | { format(entry) } tùy chỉnh
+  transports: [new ConsoleTransport()], // Instance LogTransport ({ log(entry, formatted) })
+  correlationIdHeader: 'x-correlation-id',
+  timestampFormat: 'iso',            // 'iso' | 'unix' | 'locale'
+  prettyPrint: true,                 // Dùng PrettyFormatter khi không truyền formatter (mặc định: true)
+  colorize: true,                    // Tô màu đầu ra pretty
+  buffer: true,                      // Đẩy entry vào LogBuffer của devtools (false để tắt)
 })
 ```
 
 ## Transport tùy chỉnh
 
 ```typescript
+import { ConsoleTransport, FileTransport } from '@galaxy-stack/orbit-logger';
+
 LoggerModule.forRoot({
   transports: [
-    'console',
-    {
-      type: 'file',
+    new ConsoleTransport(),
+    new FileTransport({
       filename: 'app.log',
-      maxSize: '10m',
+      maxSize: 10 * 1024 * 1024, // byte (mặc định 10 MB)
       maxFiles: 5,
-    },
+    }),
   ],
-})
+});
 ```
+
+## Decorator phương thức & Middleware
+
+```typescript
+import { Log } from '@galaxy-stack/orbit-logger';
+
+@Log({ level: 'info', logArgs: true, logDuration: true })
+async processOrder(orderId: string) { /* ... */ }
+```
+
+`@Log({ level, message, logArgs, logResult, logDuration })` bọc một phương thức và yêu cầu `this.logger` trên instance. `RequestLoggerMiddleware` là middleware kiểu fetch `use(req, next)` khởi tạo với `(logger, options?)`; `createRequestLoggerMiddleware(logger, options?)` trả về hàm `(req, next)` cho `app.use()`. `RequestLoggerOptions`: `{ level?, skip?(req), correlationIdHeader?, logRequestBody?, logResponseBody?, excludePaths?, redactHeaders?, redactBodyFields?, maxBodyLength? }`. `LogBuffer`, `getGlobalLogBuffer()`, `setGlobalLogBuffer()` phục vụ trình xem log của devtools (`buffer: true` mặc định; `buffer: false` tắt; truyền instance `LogBuffer` để tùy biến).
 
 ## Định dạng đầu ra JSON
 
@@ -108,23 +150,30 @@ LoggerModule.forRoot({
 {
   "level": "info",
   "message": "Người dùng đã tạo",
-  "context": "UsersService",
   "timestamp": "2024-01-15T10:30:00.000Z",
-  "userId": 123
+  "context": "UsersService",
+  "data": { "userId": 123 }
 }
 ```
 
-## Tiêm Logger
+## Xuất khẩu
 
 ```typescript
-import { LoggerService } from '@galaxy-stack/orbit-logger';
-
-@Injectable()
-export class AppService {
-  constructor(private readonly logger: LoggerService) {}
-
-  doSomething() {
-    this.logger.log('Đang thực hiện một việc gì đó', 'AppService');
-  }
-}
+export {
+  LoggerModule,
+  LoggerService,
+  ConsoleTransport,
+  FileTransport,
+  JsonFormatter,
+  PrettyFormatter,
+  Log,
+  InjectLogger,
+  RequestLoggerMiddleware,
+  createRequestLoggerMiddleware,
+  LogBuffer,
+  getGlobalLogBuffer,
+  setGlobalLogBuffer,
+  LOGGER_OPTIONS,
+  LOG_LEVELS,
+};
 ```

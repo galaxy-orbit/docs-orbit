@@ -4,51 +4,40 @@ DataLoader giải quyết vấn đề truy vấn N+1 trong GraphQL bằng cách 
 
 ## Thiết lập
 
+`GraphQLModule.forRoot({ loaders })` tạo một `DataLoaderContext` mới cho mỗi request; mỗi loader là một factory trả về `DataLoader`. Không có `DataLoaderModule`:
+
 ```typescript
-import { Module } from '@galaxy-stack/orbit-common';
-import { GraphQLModule } from '@galaxy-stack/orbit-graphql';
-import { DataLoaderModule } from '@galaxy-stack/orbit-graphql';
+import { Module } from '@galaxy-stack/orbit-core';
+import { GraphQLModule, createDataLoader } from '@galaxy-stack/orbit-graphql';
 
 @Module({
   imports: [
     GraphQLModule.forRoot({
-      autoSchemaFile: true,
+      resolvers: [PostsResolver],
+      loaders: {
+        users: () =>
+          createDataLoader<number, User>(async (ids) => {
+            const users = await usersService.findByIds(ids);
+            return ids.map((id) => users.find((u) => u.id === id) ?? new Error('not found'));
+          }),
+      },
     }),
-    DataLoaderModule,
   ],
 })
 export class AppModule {}
 ```
 
-## Tạo DataLoader
+## Sử dụng trong Resolver
+
+`@Loader('users')` lấy loader từ `context.loaders` (do `GraphQLHandler` tạo từ tùy chọn `loaders`) và truyền vào tham số:
 
 ```typescript
-import { Injectable } from '@galaxy-stack/orbit-common';
-import { DataLoaderFactory, Loader } from '@galaxy-stack/orbit-graphql';
+import { Resolver, ResolveField, Parent, Loader, DataLoader } from '@galaxy-stack/orbit-graphql';
 
-@Injectable()
-export class UsersLoader {
-  constructor(private readonly usersService: UsersService) {}
-
-  @Loader('users')
-  createLoader(): DataLoaderFactory<number, User> {
-    return {
-      batch: async (ids: number[]) => {
-        const users = await this.usersService.findByIds(ids);
-        return ids.map(id => users.find(u => u.id === id) || null);
-      },
-    };
-  }
-}
-```
-
-## Sử dụng DataLoader trong Resolver
-
-```typescript
-@Resolver('Post')
+@Resolver(() => Post)
 export class PostsResolver {
-  @ResolveField('author')
-  async getAuthor(
+  @ResolveField(() => User)
+  async author(
     @Parent() post: Post,
     @Loader('users') usersLoader: DataLoader<number, User>,
   ) {
@@ -57,35 +46,41 @@ export class PostsResolver {
 }
 ```
 
-## Tải hàng loạt nhiều trường
+`@Loader(name)` cũng dùng được khi loader được đăng ký trong `DataLoaderContext` thủ công (`ctx.registerLoader(name, factory)`).
+
+## Tạo DataLoader trực tiếp
+
+`createDataLoader(batchFn, options?)` (alias của `new DataLoader({ batchFn, ...options })`):
 
 ```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { createDataLoader, DataLoader } from '@galaxy-stack/orbit-graphql';
+
 @Injectable()
-export class PostsLoader {
-  @Loader('userPosts')
-  createLoader(): DataLoaderFactory<number, Post[]> {
-    return {
-      batch: async (userIds: number[]) => {
-        const posts = await this.postsService.findByUserIds(userIds);
-        return userIds.map(id => posts.filter(p => p.userId === id));
+export class UsersLoader {
+  constructor(private readonly usersService: UsersService) {}
+
+  create(): DataLoader<number, User> {
+    return createDataLoader<number, User>(
+      async (ids) => {
+        const users = await this.usersService.findByIds(ids);
+        return ids.map((id) => users.find((u) => u.id === id) ?? new Error('not found'));
       },
-    };
+      { cache: true, maxBatchSize: 100, cacheKeyFn: (key) => String(key) },
+    );
   }
 }
 ```
 
-## Tùy chọn lưu trữ
+## API DataLoader
 
-```typescript
-@Loader('users')
-createLoader(): DataLoaderFactory<number, User> {
-  return {
-    batch: async (ids) => this.batchLoad(ids),
-    options: {
-      cache: true,
-      maxBatchSize: 100,
-      cacheKeyFn: (key) => String(key),
-    },
-  };
-}
-```
+- `load(key)` — trả về `Promise<V>`
+- `loadMany(keys)` — trả về `Promise<(V | Error)[]>`
+- `clear(key)`, `clearAll()`, `prime(key, value)`
+- Tùy chọn: `cache` (mặc định `true`), `cacheKeyFn`, `maxBatchSize`, `batchScheduleFn`
+
+`DataLoaderFactory` chỉ là kiểu `() => DataLoader<K, V>`, không phải object `{ batch }` như một số tài liệu cũ.
+
+## DataLoaderContext
+
+`createDataLoaderContext()` tạo `DataLoaderContext` với `registerLoader(name, factory)`, `getLoader<K, V>(name)`, `clearAll()` — hữu ích khi dựng schema/handler thủ công trong test.

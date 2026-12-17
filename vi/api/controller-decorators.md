@@ -1,13 +1,13 @@
 # Decorator Controller
 
-Decorator để định nghĩa controller và metadata của chúng.
+Decorator để định nghĩa controller và metadata của chúng. Tất cả đều được export từ cả `@galaxy-stack/orbit-core` và `@galaxy-stack/orbit-common`.
 
 ## @Controller
 
-Đánh dấu một class là controller với tiền tố route tùy chọn.
+Đánh dấu một class là controller với tiền tố route tùy chọn và metadata Host.
 
 ```typescript
-import { Controller } from '@galaxy-stack/orbit-common';
+import { Controller } from '@galaxy-stack/orbit-core';
 
 @Controller()
 export class AppController {}
@@ -23,17 +23,17 @@ export class ApiUsersController {}
 
 | Tùy chọn | Kiểu | Mô tả |
 |----------|------|------|
-| `path` | string | Tiền tố route |
-| `host` | string | Khớp header host |
-| `scope` | Scope | Phạm vi yêu cầu |
-| `version` | string | Phiên bản API |
+| `path` | string | Tiền tố route (tùy chọn) |
+| `host` | string \| string[] | Metadata host (đọc qua `Reflector.getControllerHost()`); router **chưa** lọc route theo Host — hãy kiểm tra trong guard/middleware hoặc dùng `@HostParam()`. |
+
+`@Controller` không có tùy chọn `scope` hay `version`. Controller phạm vi request theo phạm vi phụ thuộc của nó (xem [Tiêm phụ thuộc](/vi/guide/dependency-injection)); phiên bản API khai báo bằng `@Version()`.
 
 ## @UseGuards
 
-Áp dụng guard cho controller hoặc phương thức.
+Áp dụng guard cho controller hoặc phương thức. Mọi guard phải cho phép yêu cầu; thứ tự toàn cục → controller → phương thức.
 
 ```typescript
-import { UseGuards } from '@galaxy-stack/orbit-common';
+import { Controller, Get, UseGuards } from '@galaxy-stack/orbit-core';
 import { AuthGuard } from './auth.guard';
 
 @Controller('users')
@@ -50,10 +50,10 @@ export class PostsController {
 
 ## @UseInterceptors
 
-Áp dụng interceptor cho controller hoặc phương thức.
+Áp dụng interceptor cho controller hoặc phương thức. Interceptor dùng Promise (`next.handle(): Promise<T>`).
 
 ```typescript
-import { UseInterceptors } from '@galaxy-stack/orbit-common';
+import { Controller, UseInterceptors } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @UseInterceptors(LoggingInterceptor, TransformInterceptor)
@@ -62,22 +62,23 @@ export class UsersController {}
 
 ## @UsePipes
 
-Áp dụng pipe cho controller hoặc phương thức.
+Áp dụng pipe cho controller hoặc phương thức. Pipe chạy cho mọi tham số của mọi route trong phạm vi, nên hãy dùng tùy chọn `scope` của `ValidationPipe`/`ZodValidationPipe` khi handler trộn `@Param`, `@Query` và `@Body`.
 
 ```typescript
-import { UsePipes, ValidationPipe } from '@galaxy-stack/orbit-common';
+import { Controller, UsePipes } from '@galaxy-stack/orbit-core';
+import { ValidationPipe } from '@galaxy-stack/orbit-validation';
 
 @Controller('users')
-@UsePipes(new ValidationPipe({ transform: true }))
+@UsePipes(new ValidationPipe({ transform: true, scope: 'body' }))
 export class UsersController {}
 ```
 
 ## @UseFilters
 
-Áp dụng bộ lọc ngoại lệ.
+Áp dụng bộ lọc ngoại lệ. Bộ lọc có `@Catch(...types)` chỉ xử lý lỗi khớp kiểu.
 
 ```typescript
-import { UseFilters } from '@galaxy-stack/orbit-common';
+import { Controller, UseFilters } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @UseFilters(HttpExceptionFilter)
@@ -86,16 +87,28 @@ export class UsersController {}
 
 ## @Version
 
-Đặt phiên bản API cho controller.
+Khai báo phiên bản API mà controller/phương thức phục vụ. `@Version` lưu metadata `VERSION_METADATA` mà `VersioningManager` của `@galaxy-stack/orbit-core` đọc. Nó không tự đăng ký route — xem [Phiên bản API](/vi/guide/versioning).
 
 ```typescript
-import { Controller, Version } from '@galaxy-stack/orbit-common';
+import { Controller, Version, VERSION_NEUTRAL } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @Version('1')
 export class UsersV1Controller {}
 
-@Controller('users')
-@Version('2')
-export class UsersV2Controller {}
+@Controller('health')
+@Version(VERSION_NEUTRAL)
+export class HealthController {}
+```
+
+## @Global
+
+Đánh dấu module là toàn cục, tương đương `@Module({ global: true })`. Provider của module toàn cục được đăng ký cho toàn ứng dụng.
+
+```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
+@Global()
+@Module({ providers: [ConfigService], exports: [ConfigService] })
+export class ConfigModule {}
 ```

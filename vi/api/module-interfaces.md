@@ -1,17 +1,24 @@
 # Interface Module
 
-Interface cho cấu hình module và module động.
+Interface cho cấu hình module, module động, provider và module middleware.
 
 ## ModuleMetadata
 
 ```typescript
+import type { Type, DynamicModule, ForwardReference, InjectionToken } from '@galaxy-stack/orbit-core';
+
+type ModuleImport = Type | DynamicModule | ForwardReference | (() => Type | DynamicModule);
+
 interface ModuleMetadata {
-  imports?: Array<Type<any> | DynamicModule | Promise<DynamicModule>>;
+  imports?: ModuleImport[];
   controllers?: Type<any>[];
   providers?: Provider[];
-  exports?: Array<string | symbol | Type<any> | Provider>;
+  exports?: Array<InjectionToken | Provider>;
+  global?: boolean;
 }
 ```
+
+`imports` nhận class module, object `DynamicModule`, tham chiếu `forwardRef()`, và factory lười `() => Module`. `exports` nhận token provider hoặc object provider; ở core hiện tại, đóng gói module chưa được thực thi (mọi provider được đăng ký vào một container phẳng) — xem [Module](/vi/guide/modules).
 
 ## DynamicModule
 
@@ -25,7 +32,7 @@ interface DynamicModule extends ModuleMetadata {
 ## Ví dụ Module động
 
 ```typescript
-import { Module, DynamicModule } from '@galaxy-stack/orbit-common';
+import { Module, type DynamicModule, type Type } from '@galaxy-stack/orbit-core';
 
 @Module({})
 export class DatabaseModule {
@@ -34,13 +41,10 @@ export class DatabaseModule {
       module: DatabaseModule,
       global: true,
       providers: [
-        {
-          provide: 'DATABASE_OPTIONS',
-          useValue: options,
-        },
+        { provide: 'DATABASE_OPTIONS', useValue: options },
         {
           provide: DatabaseService,
-          useFactory: (opts) => new DatabaseService(opts),
+          useFactory: (opts: DatabaseOptions) => new DatabaseService(opts),
           inject: ['DATABASE_OPTIONS'],
         },
       ],
@@ -49,8 +53,8 @@ export class DatabaseModule {
   }
 
   static forFeature(entities: Type<any>[]): DynamicModule {
-    const providers = entities.map(entity => ({
-      provide: getRepositoryToken(entity),
+    const providers = entities.map((entity) => ({
+      provide: `REPOSITORY_${entity.name}`,
       useFactory: (db: DatabaseService) => db.getRepository(entity),
       inject: [DatabaseService],
     }));
@@ -58,7 +62,7 @@ export class DatabaseModule {
     return {
       module: DatabaseModule,
       providers,
-      exports: providers,
+      exports: providers.map((p) => p.provide),
     };
   }
 }
@@ -67,43 +71,64 @@ export class DatabaseModule {
 ## Kiểu Provider
 
 ```typescript
+import type { InjectionToken, Type, Scope } from '@galaxy-stack/orbit-core';
+
 interface ClassProvider<T = any> {
-  provide: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
   useClass: Type<T>;
   scope?: Scope;
 }
 
 interface ValueProvider<T = any> {
-  provide: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
   useValue: T;
 }
 
 interface FactoryProvider<T = any> {
-  provide: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
   useFactory: (...args: any[]) => T | Promise<T>;
-  inject?: Array<string | symbol | Type<any>>;
+  inject?: InjectionToken[];
   scope?: Scope;
 }
 
 interface ExistingProvider<T = any> {
-  provide: string | symbol | Type<T>;
-  useExisting: string | symbol | Type<T>;
+  provide: InjectionToken<T>;
+  useExisting: InjectionToken<T>;
 }
+
+type Provider<T = any> = Type<T> | ClassProvider<T> | ValueProvider<T> | FactoryProvider<T> | ExistingProvider<T>;
 ```
 
-## Interface NestModule
+`useFactory` có thể async — container await nó. `useExisting` tạo alias tới token khác.
+
+## NestModule và MiddlewareConsumer
+
+`NestModule` và `MiddlewareConsumer` được export từ `@galaxy-stack/orbit-core` (và `@galaxy-stack/orbit-common`). Module cài `configure(consumer)` sẽ áp dụng middleware cho các route khớp:
 
 ```typescript
-interface NestModule {
-  configure(consumer: MiddlewareConsumer): void;
-}
+import { Module, type NestModule, type MiddlewareConsumer } from '@galaxy-stack/orbit-core';
 
-@Module({})
+@Module({ controllers: [UserController] })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
     consumer
       .apply(LoggerMiddleware)
+      .exclude({ path: 'health', method: RequestMethod.GET })
       .forRoutes('*');
   }
 }
 ```
+
+Middleware chạy theo thứ tự đăng ký trước khi định tuyến: middleware toàn cục `app.use()` trước, rồi middleware cấu hình theo module. Xem [Middleware](/vi/guide/middleware).
+
+## Module toàn cục
+
+```typescript
+import { Global, Module } from '@galaxy-stack/orbit-core';
+
+@Global()
+@Module({ providers: [ConfigService], exports: [ConfigService] })
+export class ConfigModule {}
+```
+
+Cả `@Global()` và `@Module({ global: true })` đều đánh dấu class module là toàn cục, và `global: true` trên `DynamicModule` cũng hoạt động.

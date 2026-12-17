@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-core
 
-Gói lõi cung cấp nền tảng cho các ứng dụng Orbit.
+Package core cung cấp nền tảng cho ứng dụng Orbit: container DI, hệ thống module, router, pipeline thực thi, factory ứng dụng và các decorator dùng chung (re-export từ `@galaxy-stack/orbit-common`).
 
 ## Cài đặt
 
@@ -8,25 +8,18 @@ Gói lõi cung cấp nền tảng cho các ứng dụng Orbit.
 bun add @galaxy-stack/orbit-core reflect-metadata
 ```
 
-## Tính năng
-
-- **BunFactory**: Factory khởi tạo ứng dụng
-- **Hệ thống Module**: Decorator @Module với imports/exports
-- **Controller**: Bộ xử lý yêu cầu HTTP
-- **Provider**: Tiêm phụ thuộc
-- **Decorator**: Decorator route, tham số và vòng đời
-- **Pipeline Yêu cầu**: Guard, Pipe, Interceptor, Filter
+`@galaxy-stack/orbit-core` import `reflect-metadata` khi nạp, nhưng hãy nạp nó ở entry point để metadata decorator được phát trước khi lớp nào được định nghĩa.
 
 ## Sử dụng cơ bản
 
 ```typescript
 import 'reflect-metadata';
-import { BunFactory, Module, Controller, Get, Injectable } from '@galaxy-stack/orbit-core';
+import { OrbitFactory, Module, Controller, Get, Injectable } from '@galaxy-stack/orbit-core';
 
 @Injectable()
 class AppService {
   getHello() {
-    return 'Xin chào Thế giới!';
+    return 'Hello World!';
   }
 }
 
@@ -46,142 +39,132 @@ class AppController {
 })
 class AppModule {}
 
-const app = await BunFactory.create(AppModule);
+const app = await OrbitFactory.create(AppModule);
 await app.listen(3000);
 ```
+
+`BunFactory` là alias của `OrbitFactory`; `GalaxyFactory` là alias lỗi thời.
+
+## API ứng dụng (`OrbitApplication`)
+
+`OrbitFactory.create(rootModule, options?)` compile đồ thị module, resolve controller, dựng route, thu thập enhancer `APP_*` và trả về `OrbitApplication`.
+
+`OrbitApplicationOptions`: `{ port?, hostname?, logger?: boolean | Console, cors?: boolean | CorsOptions, security?: boolean | SecureHeaderOptions, render?: RenderHook }`.
+
+| Thành viên | Mô tả |
+|---|---|
+| `listen(port?)` | Khởi động `Bun.serve`. Mặc định `options.port` (hoặc 3000); cài listener graceful shutdown và chạy hook `OnModuleInit` / `OnApplicationBootstrap` |
+| `close(signal?)` | Dừng server, chạy `BeforeApplicationShutdown`, `OnApplicationShutdown`, `OnModuleDestroy`, rồi callback `onShutdown` |
+| `use(middleware, options?)` | Thêm fetch middleware `(request, next) => Response`. Tùy chọn `{ forRoutes?: string[], exclude?: string[] }` (đường dẫn bắt đầu bằng `/`) |
+| `enableCors(options?)` | Thêm middleware CORS |
+| `useStaticAssets(options)` | Phục vụ file tĩnh (`Partial<StaticServeOptions>`: `root`, `prefix?`, `index?`, `dotFiles?`, `maxAge?`, `immutable?`, `etag?`, `lastModified?`, `cacheMaxSize?`, `cacheTtl?`) |
+| `useGlobalGuards(...items)` | Thêm guard toàn cục (class hoặc instance, chấp nhận mảng) |
+| `useGlobalPipes(...items)` | Thêm pipe toàn cục |
+| `useGlobalInterceptors(...items)` | Thêm interceptor toàn cục |
+| `useGlobalFilters(...items)` | Thêm filter toàn cục |
+| `getGlobalEnhancers()` | Snapshot `{ tokens, instances: { guards, pipes, interceptors, filters } }` |
+| `onShutdown(callback)` | Đăng ký callback tắt `(signal?) => void` |
+| `enableShutdownHooks()` | No-op tương thích NestJS — `listen()` luôn cài graceful shutdown |
+| `getContainer()` | `Container` DI (resolve provider bằng `await app.getContainer().resolve(Token)`) |
+| `getRoutes()` | `RouteDefinition[]`: `{ path, method, controller, methodName, handler }` |
+| `setRoutes(routes)`, `setModules(modules)`, `setMiddlewareConfigurations(configs)` | Dùng bởi devtools / test |
+| `getServer()` | Server `Bun.serve` bên dưới (hoặc `null`) |
+| `port` | Cổng đã bind (sau `listen()`) |
+
+**Không có** `app.getService()`, `app.getUrl()`, `app.enableVersioning()` hay `BunFactory.createMicroservice()`. Microservice dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`; resolve service qua `app.getContainer().resolve(Token)`.
 
 ## Decorator Module
 
 ```typescript
 @Module({
-  imports: [],      // Các module khác để import
+  imports: [],      // Lớp module, DynamicModule, forwardRef(), hoặc factory lười () => Module
   controllers: [],  // Controller HTTP
-  providers: [],    // Dịch vụ có thể tiêm
-  exports: [],      // Provider để chia sẻ
+  providers: [],    // Service/provider injectable
+  exports: [],      // Provider chia sẻ (metadata; container phẳng)
+  global: true,     // Đăng ký provider toàn cục (giống @Global())
 })
+export class AppModule {}
 ```
 
-## Decorator Controller
+## Decorator
 
-```typescript
-@Controller('prefix')
-class MyController {
-  @Get('path')
-  @Post('path')
-  @Put('path')
-  @Patch('path')
-  @Delete('path')
-  @Options('path')
-  @Head('path')
-  @All('path')
-}
-```
+Core export decorator route, tham số, injectable, module, pipeline, versioning và transform. Các decorator dùng chung được re-export từ `@galaxy-stack/orbit-common`:
 
-## Decorator Tham số
+- **Module / DI**: `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `Scope`
+- **Controller & route**: `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, `Head`, `All`, `HttpCode`, `Header`, `Redirect`, `Render`, `Version`
+- **Tham số**: `Param`, `Query`, `Body`, `Headers`, `Req`/`Request`, `Res`/`Response`, `Ip`, `Session`, `HostParam`, `UploadedFile`, `UploadedFiles`, `createParamDecorator`
+- **Pipeline**: `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`, `SetMetadata`
+- **Transform**: `Transform`, `Trim`, `ToInt`, `ToFloat`, `ToNumber`, `ToBoolean`, `ToDate`, `ToLowerCase`, `ToUpperCase`, `ToArray`, `DefaultValue`, `applyTransforms`
+- **Token enhancer toàn cục**: `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `APP_ENHANCER_TOKENS`, `CACHE_MANAGER`, `REQUEST`
 
-```typescript
-@Get(':id')
-findOne(
-  @Param('id') id: string,
-  @Query('filter') filter: string,
-  @Body() body: any,
-  @Headers('authorization') auth: string,
-  @Req() request: Request,
-  @Res() response: Response,
-) {}
-```
+## Container
 
-## Phạm vi Injectable
+`Container` quản lý đăng ký và resolve provider:
 
-```typescript
-import { Scope } from '@galaxy-stack/orbit-core';
+- `register(provider)`, `registerMany(providers)`, `has(token)`
+- `resolve<T>(token)` (async) và `get<T>(token)` (đồng bộ, trả instance đã resolve hoặc `undefined`)
+- `clear()`, `getAllInstances()` (async — resolve mọi provider)
+- Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`
+- `providersMap` — provider đã đăng ký (`Map<InjectionToken, InstanceWrapper>`)
 
-@Injectable()                          // Singleton (mặc định)
-@Injectable({ scope: Scope.REQUEST })  // Mỗi yêu cầu
-@Injectable({ scope: Scope.TRANSIENT }) // Instance mới mỗi lần tiêm
-```
+Quy tắc resolve: constructor injection qua `design:paramtypes` + ghi đè `@Inject`, scope `DEFAULT`/`REQUEST`/`TRANSIENT` với bong bóng phạm vi (provider `DEFAULT` phụ thuộc provider `REQUEST` sẽ thành request-scoped), factory provider async, và lỗi `Circular dependency detected`. Đóng gói module không được thực thi — mọi module dùng chung một container; `exports` chỉ là metadata. `forwardRef()` chỉ hỗ trợ trong `imports` của module.
 
-## Pipeline
+## Thứ tự pipeline
 
-```typescript
-@UseGuards(AuthGuard)
-@UsePipes(ValidationPipe)
-@UseInterceptors(LoggingInterceptor)
-@UseFilters(HttpExceptionFilter)
-@Controller()
-class MyController {}
-```
+1. Middleware: CORS (từ tùy chọn `create`) → middleware `NestModule.configure()` → middleware `app.use()`
+2. Guard: toàn cục (`APP_GUARD` rồi `useGlobalGuards`) → controller → method
+3. Interceptor: toàn cục → controller → method → handler (ngoài cùng trước)
+4. Pipe: toàn cục → controller → method → inline
+5. Handler thực thi
+6. Exception filter khi có lỗi: toàn cục → controller → method; tôn trọng `@Catch(...types)`
 
-## Hook Vòng đời
+Trong interceptor/pipe/guard, hợp đồng dựa trên Promise: `OrbitInterceptor` (alias `NestInterceptor`/`GalaxyInterceptor`) trả `Promise<T> | T`; `ExecutionContext` có `switchToHttp()`, `getArgs()`, `getType()`, `getHandler()`, `getClass()`, `getNext()`.
 
-```typescript
-@Injectable()
-class MyService implements OnModuleInit, OnModuleDestroy {
-  onModuleInit() {
-    console.log('Module đã khởi tạo');
-  }
+`RequestHandler` tạo controller `OrbitResponse` cho mọi request và truyền vào pipeline, nên `context.getResponse()` không bao giờ là `null` — guard/interceptor/filter có thể gọi `setHeader(name, value)` / `header(name, value)`, và header đã buffer được gộp vào `Response` cuối (kể cả guard từ chối, ngoại lệ ném ra và phản hồi của filter). Handler chỉ nhận controller làm tham số khi khai `@Res()`; trả `undefined` từ handler đó sẽ gửi response đã buffer (hoặc `204`), còn trả `Response` hoặc giá trị sẽ thắng.
 
-  onModuleDestroy() {
-    console.log('Module đã hủy');
-  }
-}
-```
+## Tiện ích Resilience, Cluster & Vòng đời
 
-## Tham chiếu API
-
-### BunFactory
-
-```typescript
-BunFactory.create(AppModule)           // Tạo ứng dụng HTTP
-BunFactory.create(AppModule, options)  // Với tùy chọn
-BunFactory.createMicroservice(AppModule, transport)
-```
-
-### BunApplication
-
-```typescript
-app.listen(port)              // Khởi động server
-app.use(middleware)           // Thêm middleware toàn cục
-app.useGlobalGuards(guard)    // Thêm guard toàn cục
-app.useGlobalPipes(pipe)      // Thêm pipe toàn cục
-app.useGlobalInterceptors(interceptor)
-app.useGlobalFilters(filter)
-app.getUrl()                  // Lấy URL server
-app.close()                   // Tắt server
-```
+- **Circuit breaker**: `CircuitBreaker`, `CircuitBreakerRegistry`, `circuitBreakerRegistry`, `circuitBreaker(action, options?)`, `withCircuitBreaker(name, action, options?)` (trả `() => Promise<T>`), `CircuitOpenError`, `CircuitTimeoutError`
+- **Timeout**: `timeout(options?: TimeoutOptions)` (trả `TimeoutMiddleware`; tùy chọn `{ timeout?, message?, statusCode?, onTimeout? }`), `createTimeoutHandler(ms, handler)`, `TimeoutMiddleware`, `RequestTimeoutError`
+- **Cluster**: `ClusterManager`, `isPrimaryProcess()`, `isWorkerProcess()`, `notifyReady()`, `onShutdown()`
+- **Graceful shutdown**: `GracefulShutdownManager`, `getGracefulShutdownManager()`, `gracefulShutdown()`
+- **Telemetry**: `onRequestTelemetry(listener)` (trả hàm huỷ), `emitRequestTelemetry`
+- **Re-export config**: `ConfigModule`, `ConfigService`, `registerAs`, `CONFIG_OPTIONS`, `CONFIGURATION_TOKEN`, `CONFIGURATION_SERVICE_TOKEN`
+- **Re-export validation**: `ValidationPipe`, `ZodValidationPipe`, `createZodDto`, `TrimPipe`, `Parse*Pipe`, `DefaultValuePipe`
+- **Versioning**: `VersioningManager`, `versioningManager`, `VersioningType`, `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL` (độc lập — chưa nối vào router)
 
 ## Xuất khẩu
 
 ```typescript
+// Factory & ứng dụng
+export { OrbitFactory, BunFactory, GalaxyFactory, OrbitApplication, RequestHandler, RouteExplorer, RouteDefinition, OrbitResponse };
+
+// Lớp chính
+export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry };
+export { CircuitBreaker, CircuitBreakerRegistry, circuitBreakerRegistry, CircuitOpenError, CircuitTimeoutError };
+export { ClusterManager, GracefulShutdownManager };
+export { VersioningManager, versioningManager };
+
 // Decorator
 export {
-  Module,
-  Controller,
-  Injectable,
-  Inject,
-  Optional,
+  Module, Global, Controller, Injectable, Inject, Optional,
   Get, Post, Put, Patch, Delete, Options, Head, All,
-  Param, Query, Body, Headers, Req, Res,
-  UseGuards, UsePipes, UseInterceptors, UseFilters,
-  SetMetadata,
+  HttpCode, Header, Redirect, Render,
+  Param, Query, Body, Headers, Req, Request, Res, Response, Ip, Session, HostParam,
+  UploadedFile, UploadedFiles, createParamDecorator,
+  UseGuards, UsePipes, UseInterceptors, UseFilters, Catch, SetMetadata,
+  Transform, Trim, ToInt, ToFloat, ToNumber, ToBoolean, ToDate, ToLowerCase, ToUpperCase, ToArray, DefaultValue, applyTransforms,
   Version,
 };
 
-// Interface
+// Token & interface
 export {
-  OnModuleInit,
-  OnModuleDestroy,
-  OnApplicationBootstrap,
-  OnApplicationShutdown,
-  CanActivate,
-  PipeTransform,
-  NestInterceptor,
-  ExceptionFilter,
+  APP_GUARD, APP_PIPE, APP_INTERCEPTOR, APP_FILTER, APP_ENHANCER_TOKENS, CACHE_MANAGER, REQUEST,
+  Scope, RequestMethod, VersioningType, VERSION_METADATA, VERSION_NEUTRAL,
+  OnModuleInit, OnModuleDestroy, OnApplicationBootstrap, BeforeApplicationShutdown, OnApplicationShutdown,
+  CanActivate, PipeTransform, OrbitInterceptor, GalaxyInterceptor, NestInterceptor, CallHandler,
+  ExceptionFilter, ExecutionContext, ArgumentsHost, ArgumentMetadata, Middleware, MiddlewareFunction, NestModule, MiddlewareConsumer,
 };
-
-// Class
-export { BunFactory, Logger };
-
-// Enum
-export { Scope, RequestMethod };
 ```
+
+Xem [Tài liệu tham khảo API](/vi/api/decorators) cho ngữ nghĩa decorator đầy đủ và [Hướng dẫn](/vi/guide/introduction) cho các mẫu sử dụng.

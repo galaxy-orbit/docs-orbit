@@ -4,40 +4,49 @@ Kiểm thử đầu cuối với `@galaxy-stack/orbit-testing`.
 
 ## Thiết lập
 
+`createE2EModule(AppModule, options?)` tạo `E2ETestingModule` khởi động ứng dụng Orbit thật trên một cổng (`start()`, `stop()`). Không có `E2ETestingModule.create()` hay `getHttpAgent()`: dùng `request(app)`/`SupertestAgent` hoặc các phương thức `get/post/...` trên module:
+
 ```typescript
-import { E2ETestingModule, SupertestAgent } from '@galaxy-stack/orbit-testing';
+import {
+  createE2EModule,
+  e2eTest,
+  request,
+  type E2ETestingModule,
+  type SupertestAgent,
+} from '@galaxy-stack/orbit-testing';
 import { AppModule } from '../src/app.module';
 
 describe('API Người dùng (e2e)', () => {
-  let app: E2ETestingModule;
+  const app = createE2EModule(AppModule, { port: 3333 });
   let agent: SupertestAgent;
 
   beforeAll(async () => {
-    app = await E2ETestingModule.create(AppModule);
-    agent = app.getHttpAgent();
+    await app.start();
+    agent = request(app);
   });
 
   afterAll(async () => {
-    await app.close();
+    await app.stop();
+  });
+
+  it('GET /users', async () => {
+    const res = await app.get('/users');
+    res.expect(200);
+    const body = await res.json();
+    expect(Array.isArray(body)).toBe(true);
   });
 });
 ```
 
+`e2eTest(AppModule, { port?, timeout? })` trả về `{ app, beforeAll, afterAll }` để dùng trực tiếp trong hook của test runner.
+
 ## Kiểm thử HTTP
 
+`E2ETestingModule` có `get`, `post`, `put`, `patch`, `delete`, `request(method, path, options?)` trả về `E2EResponse` với `status`, `ok`, `headers`, `json()`, `text()`, `expect(status)`, `expectJson(expected)`, `expectHeader(name, value)`.
+
+`request(app)` trả về `SupertestAgent` với `.get/.post/...`, `.set(name, value)`, `.send(body)`, `.expect(status, body?)`:
+
 ```typescript
-describe('GET /users', () => {
-  it('nên trả về danh sách người dùng', async () => {
-    const response = await agent
-      .get('/users')
-      .expect(200);
-
-    expect(response.body).toBeInstanceOf(Array);
-    expect(response.body[0]).toHaveProperty('id');
-    expect(response.body[0]).toHaveProperty('name');
-  });
-});
-
 describe('POST /users', () => {
   it('nên tạo một người dùng', async () => {
     const response = await agent
@@ -89,34 +98,58 @@ describe('Route được bảo vệ', () => {
 
 ## Gieo dữ liệu cơ sở dữ liệu
 
+`E2ETestingModule.getService(token)` resolve provider từ app đang chạy (`OrbitApplication.getService` hoặc `getContainer().resolve`) và reject nếu gọi trước `start()`:
+
 ```typescript
-beforeEach(async () => {
-  await app.getService(DatabaseService).reset();
-  await app.getService(SeederService).seed();
+beforeAll(async () => {
+  await app.start();
+  const seeder = await app.getService(SeederService);
+  await seeder.seed();
 });
 ```
 
 ## Kiểm thử kịch bản
 
+`runScenario(app, { name, steps })` nhận `app` là `E2ETestingModule` và object kịch bản:
+
 ```typescript
-import { runScenario } from '@galaxy-stack/orbit-testing';
+import { e2eTest, runScenario } from '@galaxy-stack/orbit-testing';
 
-runScenario('Luồng đăng ký người dùng', async ({ agent }) => {
-  const user = await agent.post('/auth/register').send({
-    name: 'Người dùng kiểm thử',
-    email: 'test@example.com',
-    password: 'password123',
+const { app, beforeAll, afterAll } = e2eTest(AppModule, { port: 3334 });
+
+beforeAll();
+afterAll();
+
+it('Luồng đăng ký người dùng', async () => {
+  await runScenario(app, {
+    name: 'Luồng đăng ký người dùng',
+    steps: [
+      {
+        name: 'Đăng ký',
+        request: {
+          method: 'POST',
+          path: '/auth/register',
+          body: { name: 'Người dùng kiểm thử', email: 'test@example.com', password: 'password123' },
+        },
+        expect: { status: 201 },
+      },
+      {
+        name: 'Đăng nhập',
+        request: {
+          method: 'POST',
+          path: '/auth/login',
+          body: { email: 'test@example.com', password: 'password123' },
+        },
+        expect: { status: 200 },
+      },
+    ],
   });
-
-  const login = await agent.post('/auth/login').send({
-    email: 'test@example.com',
-    password: 'password123',
-  });
-
-  const profile = await agent
-    .get('/users/me')
-    .set('Authorization', `Bearer ${login.body.token}`);
-
-  expect(profile.body.email).toBe('test@example.com');
 });
 ```
+
+`runScenario` không truyền agent/context vào callback; mỗi bước có `request: { method, path, body?, headers? }` và `expect: { status, body?, headers? }` (`body` so khớp từng khoá).
+
+## Ghi chú
+
+- `E2ETestingModule` dùng `BunFactory.create(module)` mặc định; có thể thay bằng `createE2EModuleWithFactory(module, factory, options?)` hoặc `app.setFactory(factory)`.
+- Mỗi lần `start()` khởi động `Bun.serve` trên cổng đã cấu hình; nhớ `stop()` trong `afterAll`.

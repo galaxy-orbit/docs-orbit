@@ -1,81 +1,70 @@
 # Microservices
 
-Orbit hỗ trợ 6 giao thức microservice, tất cả được triển khai tự nhiên mà không cần phụ thuộc bên ngoài.
+Orbit hỗ trợ 6 giao thức microservice, tất cả được triển khai thuần native không cần phụ thuộc bên ngoài.
 
-## Tổng quan về giao thức
+## Tổng quan giao thức
 
-| Giao thức | Gói | Giao thức |
-|-----------|---------|----------|
-| TCP | `@galaxy-stack/orbit-microservices-tcp` | Độ dài tiền tố nhị phân |
+| Giao thức | Gói | Transport |
+|-----------|-----|-----------|
+| TCP | `@galaxy-stack/orbit-microservices-tcp` | JSON phân tách newline trên TCP gốc của Bun |
 | Redis | `@galaxy-stack/orbit-microservices-redis` | RESP + Pub/Sub |
-| NATS | `@galaxy-stack/orbit-microservices-nats` | Giao thức văn bản |
+| NATS | `@galaxy-stack/orbit-microservices-nats` | Giao thức văn bản + queue group/wildcard |
 | RabbitMQ | `@galaxy-stack/orbit-microservices-rmq` | AMQP 0-9-1 |
-| Kafka | `@galaxy-stack/orbit-microservices-kafka` | Giao thức nhị phân |
-| gRPC | `@galaxy-stack/orbit-microservices-grpc` | HTTP/2 + Protobuf |
+| Kafka | `@galaxy-stack/orbit-microservices-kafka` | Giao thức nhị phân + consumer group |
+| gRPC | `@galaxy-stack/orbit-microservices-grpc` | HTTP/2 + đóng khung tin nhắn |
+
+Mỗi gói transport export lớp `<Tên>Server` và `<Tên>Client` (ví dụ `TcpServer`/`TcpClient`) và tự đăng ký vào registry khi được import.
 
 ## Tạo một Microservice
 
+`MicroserviceFactory.create({ transport, options })` tạo server cho transport đã đăng ký:
+
 ```typescript
-import { BunFactory } from '@galaxy-stack/orbit-core';
-import { TcpTransport } from '@galaxy-stack/orbit-microservices-tcp';
+import { MicroserviceFactory, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
-async function bootstrap() {
-  const app = await BunFactory.createMicroservice(AppModule, {
-    transport: new TcpTransport({
-      host: '0.0.0.0',
-      port: 4000,
-    }),
-  });
+const server = MicroserviceFactory.create({
+  transport: Transport.TCP,
+  options: {
+    host: '0.0.0.0',
+    port: 4000,
+  },
+});
 
-  await app.listen();
-  console.log('Microservice đang chạy trên cổng 4000');
-}
+server.addHandler('sum', async (data: { a: number; b: number }) => data.a + data.b);
+await server.listen();
+console.log('Microservice đang chạy trên cổng', server.getPort());
 ```
+
+`Server` (lớp cơ sở) cung cấp `addHandler(pattern, handler, isEventHandler?)`, `getHandlers()`, `getHandlerByPattern(pattern)`; mỗi transport cài `listen(callback?)` và `close()`.
 
 ## Mẫu tin nhắn
 
-### Yêu cầu-Phản hồi
+Các decorator nằm trong `@galaxy-stack/orbit-microservices` và ghi metadata pattern trên lớp; gắn chúng vào server bằng `server.bindHandlers(instance)` (protected, dùng trong lớp con hoặc qua `addHandler`):
 
 ```typescript
-import { Controller, MessagePattern, Payload } from '@galaxy-stack/orbit-microservices';
+import { MessagePattern, EventPattern, Payload, Ctx } from '@galaxy-stack/orbit-microservices';
 
-@Controller()
-export class MathController {
+export class MathHandler {
   @MessagePattern('sum')
   sum(@Payload() data: { a: number; b: number }) {
     return data.a + data.b;
   }
 
-  @MessagePattern({ cmd: 'multiply' })
-  multiply(@Payload() data: { a: number; b: number }) {
-    return data.a * data.b;
-  }
-}
-```
-
-### Dựa trên sự kiện
-
-```typescript
-import { Controller, EventPattern, Payload } from '@galaxy-stack/orbit-microservices';
-
-@Controller()
-export class NotificationController {
   @EventPattern('user.created')
-  handleUserCreated(@Payload() data: { userId: string }) {
-    console.log('Người dùng đã tạo:', data.userId);
-    // Không có phản hồi trả về cho sự kiện
-  }
-
-  @EventPattern('order.*')
-  handleOrderEvents(@Payload() data: any, @Ctx() context: any) {
-    console.log('Sự kiện đơn hàng:', context.pattern, data);
+  handleUserCreated(@Payload() data: { userId: string }, @Ctx() context: any) {
+    console.log('Người dùng đã tạo:', data.userId, context.getPattern());
   }
 }
 ```
+
+`MessageContext` truyền vào handler có `getPattern()`, `getData<T>()` và `getArgs()`.
 
 ## Proxy khách hàng
 
 ### Gửi tin nhắn
+
+`ClientProxy.send(pattern, data)` trả về `Promise<T>` và `ClientProxy.emit(pattern, data)` là fire-and-forget:
 
 ```typescript
 import { Injectable, Inject } from '@galaxy-stack/orbit-core';
@@ -88,7 +77,7 @@ export class MathService {
   ) {}
 
   async sum(a: number, b: number): Promise<number> {
-    return this.client.send('sum', { a, b });
+    return this.client.send<number>('sum', { a, b });
   }
 
   emitEvent(data: any): void {
@@ -102,6 +91,7 @@ export class MathService {
 ```typescript
 import { Module } from '@galaxy-stack/orbit-core';
 import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
+import '@galaxy-stack/orbit-microservices-tcp';
 
 @Module({
   imports: [
@@ -120,41 +110,25 @@ import { ClientsModule, Transport } from '@galaxy-stack/orbit-microservices';
 export class AppModule {}
 ```
 
-## Ứng dụng lai
-
-Chạy HTTP và microservice cùng lúc:
-
-```typescript
-const app = await BunFactory.create(AppModule);
-
-app.connectMicroservice({
-  transport: new TcpTransport({ port: 4000 }),
-});
-
-await app.startAllMicroservices();
-await app.listen(3000);
-```
+`ClientsModule.registerAsync([{ name, useFactory, inject? }])` cũng có sẵn; `useFactory` trả về `{ transport?, options? }`.
 
 ## Tính năng đặc biệt theo giao thức
 
 ### Redis Pub/Sub
 
 ```typescript
-import { RedisTransport } from '@galaxy-stack/orbit-microservices-redis';
+import { RedisServer, RedisClient } from '@galaxy-stack/orbit-microservices-redis';
 
-const transport = new RedisTransport({
-  host: 'localhost',
-  port: 6379,
-  // Sử dụng giao thức RESP tự nhiên
-});
+const server = new RedisServer({ host: 'localhost', port: 6379 });
+const client = new RedisClient({ host: 'localhost', port: 6379 });
 ```
 
 ### Nhóm hàng đợi NATS
 
 ```typescript
-import { NatsTransport } from '@galaxy-stack/orbit-microservices-nats';
+import { NatsServer } from '@galaxy-stack/orbit-microservices-nats';
 
-const transport = new NatsTransport({
+const server = new NatsServer({
   servers: ['nats://localhost:4222'],
   queue: 'my-queue-group',
 });
@@ -163,23 +137,39 @@ const transport = new NatsTransport({
 ### Nhóm người tiêu dùng Kafka
 
 ```typescript
-import { KafkaTransport } from '@galaxy-stack/orbit-microservices-kafka';
+import { KafkaServer } from '@galaxy-stack/orbit-microservices-kafka';
 
-const transport = new KafkaTransport({
+const server = new KafkaServer({
   brokers: ['localhost:9092'],
   groupId: 'my-consumer-group',
   clientId: 'my-client',
 });
 ```
 
-### RabbitMQ với xác nhận
+### RabbitMQ
 
 ```typescript
-import { RmqTransport } from '@galaxy-stack/orbit-microservices-rmq';
+import { RmqServer } from '@galaxy-stack/orbit-microservices-rmq';
 
-const transport = new RmqTransport({
-  urls: ['amqp://localhost:5672'],
+const server = new RmqServer({
+  host: 'localhost',
+  port: 5672,
+  username: 'guest',
+  password: 'guest',
   queue: 'my-queue',
-  noAck: false, // Xác nhận thủ công
+  noAck: false,
 });
 ```
+
+### gRPC
+
+```typescript
+import { GrpcServer, GrpcClient } from '@galaxy-stack/orbit-microservices-grpc';
+
+const server = new GrpcServer({ host: '0.0.0.0', port: 50051, package: 'users', insecure: true });
+server.addHandler('UsersService/FindOne', async (data: { id: number }) => ({ id: data.id }));
+const client = new GrpcClient({ host: 'localhost', port: 50051, package: 'users' });
+await client.send('UsersService/FindOne', { id: 1 });
+```
+
+> Không còn `Transport` class hay `createMicroservice`/`connectMicroservice` trên core — hãy dùng `MicroserviceFactory` hoặc trực tiếp lớp server/client của từng gói transport.
