@@ -178,7 +178,7 @@ Công cụ viết lại:
 - Import `@nestjs/*` thành `@galaxy-stack/orbit-*` (`@nestjs/common` tách thành core + common; adapter platform map sang `@galaxy-stack/orbit-platform-bun`; `@nestjs/testing` → `@galaxy-stack/orbit-testing`).
 - `NestFactory.create` thành `OrbitFactory.create` (đổi tên import, bỏ tham số generic); `NestFactory.createMicroservice` và `createApplicationContext` được báo kèm thay thế thật (`MicroserviceFactory.create`, hoặc `OrbitFactory.create` + `app.close()`).
 - `bcrypt.hash` / `bcrypt.compare` thành `Bun.password.hash` / `Bun.password.verify`.
-- `AuthGuard('jwt')` thành `AuthGuard` do DI cung cấp từ `@galaxy-stack/orbit-auth`, kèm cảnh báo cấu hình `AuthModule.forRoot({ jwt: { secret } })` và thêm filter `@UseFilters` có `catch` kiểm `instanceof UnauthorizedException` cho phản hồi 401 (orbit-core ≤ 0.2.4 bỏ qua metadata `@Catch`; 0.3.0 khớp bằng `instanceof`). Strategy không phải JWT được cảnh báo cần guard tự viết (không có `JwtAuthGuard` / `LocalAuthGuard`).
+- `AuthGuard('jwt')` thành `JwtAuthGuard` do DI cung cấp từ `@galaxy-stack/orbit-auth` (đổi tên import `AuthGuard` nếu không còn dùng), kèm cảnh báo cấu hình `AuthModule.forRoot({ jwt: { secret } })`; `JwtAuthGuard` đọc `Authorization: Bearer <token>`, thực thi `@Public()` / `@Roles()`, và `UnauthorizedException` / `ForbiddenException` được pipeline core map thành 401/403, không cần filter. Strategy không phải JWT được cảnh báo cần guard tự viết (không có `LocalAuthGuard`).
 - Kiểu platform `NestExpressApplication` / `NestFastifyApplication` thành `OrbitApplication`.
 - `package.json` (thêm `@galaxy-stack/orbit-*`, bỏ `@nestjs/cli` / `@nestjs/schematics`, đổi `@nestjs/testing` sang `@galaxy-stack/orbit-testing`; thêm `reflect-metadata ^0.2.2` chỉ khi có phụ thuộc Nest bị xoá; `@nestjs/typeorm` / `@nestjs/mongoose` / `@nestjs/sequelize` được giữ lại và cảnh báo cần xem xét thủ công; dự án không có phụ thuộc NestJS được giữ nguyên) và import bootstrap trong `src/main.ts`.
 - Sao lưu file đã sửa thành `<file>.bak` trừ khi có `--skip-backup`; chấp nhận đường dẫn tương đối hoặc tuyệt đối.
@@ -243,9 +243,9 @@ export class UsersController {}
 
 // Sau (Orbit)
 import { UseGuards } from '@galaxy-stack/orbit-core';
-import { AuthGuard } from '@galaxy-stack/orbit-auth';
+import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UsersController {}
 ```

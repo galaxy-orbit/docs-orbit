@@ -32,7 +32,7 @@ orbit migrate ./my-nestjs-app
 The migration tool will:
 - Update import statements from `@nestjs/*` to `@galaxy-stack/orbit-*` (`@nestjs/common` maps to core + common)
 - Rewrite `NestFactory.create` to `OrbitFactory.create` (renaming the import and stripping the generic type argument); `NestFactory.createMicroservice` / `createApplicationContext` are reported with their real replacement (`MicroserviceFactory.create`, or `OrbitFactory.create` + `app.close()`)
-- Rewrite `bcrypt.hash`/`bcrypt.compare` to `Bun.password.hash`/`Bun.password.verify` and `AuthGuard('jwt')` to the DI-provided `AuthGuard` from `@galaxy-stack/orbit-auth`
+- Rewrite `bcrypt.hash`/`bcrypt.compare` to `Bun.password.hash`/`Bun.password.verify` and `AuthGuard('jwt')` to the DI-provided `JwtAuthGuard` from `@galaxy-stack/orbit-auth`
 - Update `package.json` dependencies (adds `@galaxy-stack/orbit-*` + `reflect-metadata`, drops `@nestjs/cli`/`@nestjs/schematics`, swaps `@nestjs/testing` for `@galaxy-stack/orbit-testing`) and `src/main.ts`
 - Back up modified files to `<file>.bak` (disable with `--skip-backup`)
 
@@ -127,14 +127,14 @@ async findAll() {
 // Before (Passport)
 @UseGuards(AuthGuard('jwt'))
 
-// After — AuthGuard reads the JWT configured in AuthModule.forRoot
+// After — JwtAuthGuard reads the JWT configured in AuthModule.forRoot
 import { UseGuards } from '@galaxy-stack/orbit-core';
-import { AuthGuard } from '@galaxy-stack/orbit-auth';
+import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 ```
 
-`AuthGuard` and `JwtAuthGuard` are both provided and exported by `AuthModule.forRoot({ jwt: { secret }, guard: { extractToken?, validateUser? } })`. `JwtAuthGuard` is constructible standalone (`new JwtAuthGuard({ secret })`). The migration tool rewrites `AuthGuard('jwt')` to the DI-provided `AuthGuard` and warns you to configure `AuthModule.forRoot` and add a `@Catch(UnauthorizedException)` filter for a 401 response. Non-JWT strategies warn that a custom guard is required.
+`AuthGuard` and `JwtAuthGuard` are both provided and exported by `AuthModule.forRoot({ jwt: { secret }, guard: { extractToken?, validateUser? } })`. `JwtAuthGuard` is constructible standalone (`new JwtAuthGuard({ secret })`). The migration tool rewrites `AuthGuard('jwt')` to the DI-provided `JwtAuthGuard` (renaming an unused `AuthGuard` import) and warns you to configure `AuthModule.forRoot`; `JwtAuthGuard` throws `UnauthorizedException`/`ForbiddenException`, which the core pipeline maps to 401/403 without a filter. Non-JWT strategies warn that a custom guard is required.
 
 JWT service:
 

@@ -38,7 +38,7 @@ Results are written to `results/` as JSON + Markdown (`benchmark-<timestamp>.jso
 
 | Target | Runtime | Group | Stack |
 |---|---|---|---|
-| **Orbit** | Bun 1.4.5 | Full framework | orbit-core 0.2.4 + orbit-common 0.1.15 |
+| **Orbit** | Bun 1.4.5 | Full framework | orbit-core 0.3.0 + orbit-common 0.2.0 (published npm packages) |
 | Elysia | Bun 1.4.5 | Micro framework | elysia 1.4.30 |
 | Hono | Bun 1.4.5 | Micro framework | hono 4.13.8 |
 | Fastify | Node 26.9.0 | Framework | fastify 5.12.5 |
@@ -66,43 +66,43 @@ Raw baselines show the throughput ceiling of each runtime without a framework �
 
 ## Results
 
-**Environment:** macOS (Darwin 25.6.0, x86_64), Intel Core i5-1038NG7 @ 2.00GHz (4 cores / 8 threads), 16 GB RAM; Bun 1.4.5, Node.js 26.9.0. **Tool:** autocannon 7.15.0, 10 connections, 6s per run, best-of-2 after 1s warmup (`--connections=10 --duration=6 --runs=2 --warmup=1 --label=final`), ephemeral ports, 80/80 conformance checks passed, measured 2026-12-17. **Orbit:** orbit-core 0.2.4 + orbit-common 0.1.15 — built from the workspace `packages/` tree (0.2.4 plus post-0.2.4 unreleased core/common changes; not the npm 0.2.4 tarball). Results JSON: `benchmarks/results/benchmark-2026-12-17T02-43-22-631Z-final.json` (identical copy in the orbit-cli and packages repos).
+**Environment:** macOS (Darwin 25.6.0, x86_64), Intel Core i5-1038NG7 @ 2.00GHz (4 cores / 8 threads), 16 GB RAM; Bun 1.4.5, Node.js 26.9.0. **Tool:** autocannon 7.15.0, 10 connections, 6s per run, best-of-2 after 1s warmup (`--connections=10 --duration=6 --runs=2 --warmup=1 --label=final`), ephemeral ports, 80/80 conformance checks passed, 0 errors/timeouts, measured 2026-12-17. **Orbit:** `@galaxy-stack/orbit-core@0.3.0` + `@galaxy-stack/orbit-common@0.2.0` **resolved from npm** in the canonical `orbit-cli/benchmarks` suite (pinned `^0.3.0` / `^0.2.0`; installed versions verified as 0.3.0 / 0.2.0 in `node_modules`). Results JSON: `benchmarks/results/benchmark-2026-12-17T08-37-32-516Z-final.json` (identical copy in the orbit-cli and packages repos). The earlier `benchmark-2026-12-17T02-43-22-631Z-final` files are a workspace-build run (0.2.4 + unreleased changes) kept as history.
 
 > **Fairness:** every framework runs with default security headers disabled (helmet/secure headers are an opt-in plugin elsewhere) — Orbit runs with `security: false` so the comparison is like-for-like. Orbit core keeps secure headers enabled by default for real users. All servers share the same SQLite schema, seed data (users 1–100), module-level prepared statements and payloads, and use their runtime's native SQLite binding (`bun:sqlite` / `node:sqlite`). Values are best-of-N after warmup; timestamps are excluded from conformance.
 
-> **Methodology fix:** `db-sqlite` now hits `/db/users/42` — a row that exists in the seed data. The earlier `/db/users/123` did not exist and each framework returned a different empty result (Orbit 204, Elysia/Express 200 null…), so older `db-sqlite` numbers were not measuring the same work.
+> **Methodology fix:** `db-sqlite` hits `/db/users/42` — a row that exists in the seed data. The earlier `/db/users/123` did not exist and each framework returned a different empty result (Orbit 204, Elysia/Express 200 null…), so older `db-sqlite` numbers were not measuring the same work.
 
 ### Requests/sec — higher is better (bold = best in scenario)
 
 | Scenario | Orbit | Raw Bun routes | Raw Bun fetch | Elysia | Hono | Fastify | NestJS Fastify | Raw node:http | Express | NestJS Express |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello-world | **23,976** | 22,640 | 22,267 | 21,674 | 21,694 | 19,821 | 17,676 | 11,652 | 6,359 | 5,770 |
-| json-serialization | 21,086 | 21,995 | **22,683** | 21,395 | 21,219 | 12,343 | 12,888 | 10,385 | 6,097 | 5,673 |
-| path-params | 17,813 | 24,093 | 20,531 | **25,339** | 24,157 | 16,458 | 15,710 | 14,871 | 7,818 | 6,962 |
-| query-params | 14,975 | 21,165 | 21,019 | **30,397** | 21,933 | 17,048 | 15,477 | 11,728 | 6,915 | 7,063 |
-| body-parsing | 15,286 | **21,539** | 21,421 | 20,463 | 19,863 | 11,468 | 9,345 | 8,125 | 4,533 | 5,345 |
-| db-sqlite | 16,753 | 22,331 | 17,661 | **22,810** | 16,833 | 11,091 | 10,279 | 9,439 | 5,728 | 5,771 |
-| db-list | 9,592 | **13,980** | 11,909 | 11,864 | 12,089 | 4,357 | 4,634 | 4,285 | 2,685 | 3,366 |
-| db-insert | 11,831 | 14,208 | **17,411** | 16,455 | 16,021 | 7,538 | 7,985 | 12,995 | 3,835 | 5,063 |
+| hello-world | 27,795 | 39,847 | **43,019** | 29,449 | 30,049 | 17,439 | 30,033 | 29,223 | 8,083 | 8,969 |
+| json-serialization | 21,560 | 35,975 | **38,567** | 36,543 | 29,557 | 13,124 | 19,190 | 18,588 | 7,873 | 6,729 |
+| path-params | 22,923 | 32,481 | **46,933** | 30,000 | 30,340 | 19,851 | 22,282 | 24,843 | 8,303 | 6,509 |
+| query-params | 22,059 | **46,604** | 44,235 | 25,959 | 26,147 | 20,219 | 22,762 | 25,456 | 7,145 | 6,700 |
+| body-parsing | 21,536 | **44,581** | 41,177 | 25,035 | 23,725 | 12,143 | 12,366 | 18,773 | 5,284 | 4,300 |
+| db-sqlite | 22,673 | **51,851** | 45,477 | 26,893 | 25,320 | 13,961 | 17,614 | 19,891 | 6,647 | 5,817 |
+| db-list | 14,432 | **31,036** | 15,277 | 16,009 | 13,620 | 5,520 | 6,672 | 6,929 | 3,741 | 2,345 |
+| db-insert | 21,787 | **39,697** | 27,885 | 22,093 | 17,717 | 9,933 | 14,814 | 12,261 | 5,586 | 4,890 |
 
-Orbit as % of the best target per scenario: hello-world **100%**, json-serialization 93%, path-params 70%, query-params 49%, body-parsing 71%, db-sqlite 73%, db-list 69%, db-insert 68%.
+Orbit as % of the best target per scenario (all raw Bun baselines): hello-world 65%, json-serialization 56%, path-params 49%, query-params 47%, body-parsing 48%, db-sqlite 44%, db-list 47%, db-insert 55%.
 
-Scenario winners: hello-world **Orbit** (23,976); json-serialization **Raw Bun.serve fetch** (22,683); path-params **Elysia** (25,339); query-params **Elysia** (30,397); body-parsing **Raw Bun.serve routes** (21,539); db-sqlite **Elysia** (22,810); db-list **Raw Bun.serve routes** (13,980); db-insert **Raw Bun.serve fetch** (17,411).
+Scenario winners: hello-world **Raw Bun.serve fetch** (43,019); json-serialization **Raw Bun.serve fetch** (38,567); path-params **Raw Bun.serve fetch** (46,933); query-params **Raw Bun.serve routes** (46,604); body-parsing **Raw Bun.serve routes** (44,581); db-sqlite **Raw Bun.serve routes** (51,851); db-list **Raw Bun.serve routes** (31,036); db-insert **Raw Bun.serve routes** (39,697).
 
 ### Cold start and memory
 
 | Target | Cold start | RSS idle | RSS loaded |
 |---|---:|---:|---:|
-| Raw Bun.serve (routes) | 105ms | 13.3MB | 51.6MB |
-| Hono | 118ms | 20.0MB | 59.1MB |
-| **Orbit** | **121ms** | **20.4MB** | **71.0MB** |
-| Raw node:http | 219ms | 53.2MB | 105.2MB |
-| Raw Bun.serve (fetch) | 322ms | 13.2MB | 50.2MB |
-| Elysia | 336ms | 31.5MB | 74.5MB |
-| Express | 519ms | 58.9MB | 94.9MB |
-| Fastify | 621ms | 66.7MB | 100.5MB |
-| NestJS Fastify | 1,730ms | 99.2MB | 177.7MB |
-| NestJS Express | 2,054ms | 87.6MB | 124.7MB |
+| Raw Bun.serve (routes) | 103ms | 13.5MB | 63.8MB |
+| Raw Bun.serve (fetch) | 104ms | 13.7MB | 57.4MB |
+| **Orbit** | **110ms** | **21.5MB** | **73.8MB** |
+| Hono | 115ms | 21.1MB | 61.2MB |
+| Elysia | 210ms | 28.0MB | 66.3MB |
+| Raw node:http | 211ms | 53.2MB | 93.0MB |
+| Express | 519ms | 59.1MB | 98.9MB |
+| Fastify | 723ms | 67.3MB | 118.7MB |
+| NestJS Express | 1,625ms | 88.7MB | 132.1MB |
+| NestJS Fastify | 1,924ms | 100.0MB | 138.2MB |
 
 Cold start is measured from process spawn to the first successful `GET /health`; RSS is measured with `ps` for the server process idle (after ready) and loaded (after the run).
 
@@ -110,20 +110,20 @@ Cold start is measured from process spawn to the first successful `GET /health`;
 
 ### vs the full frameworks (same feature level: DI + decorators + pipeline)
 
-- **NestJS Express**: Orbit wins **8/8** scenarios, **2.12–4.16×** faster (e.g. hello-world 23,976 vs 5,770; body-parsing 15,286 vs 5,345; db-list 9,592 vs 3,366).
-- **NestJS Fastify**: Orbit wins **7/8**, **1.13–2.07×** faster where it wins; only query-params is behind, by 3% (14,975 vs 15,477 = 0.97×).
-- Cold start is **~17× faster** than NestJS Express (121ms vs 2,054ms) and **~14× faster** than NestJS Fastify (1,730ms); idle RSS is **~4–5× lower** (20.4MB vs 87.6MB / 99.2MB).
+- **NestJS Express**: Orbit wins **8/8** scenarios, **3.10–6.15×** faster (e.g. hello-world 27,795 vs 8,969; body-parsing 21,536 vs 4,300; db-list 14,432 vs 2,345).
+- **NestJS Fastify**: Orbit wins **6/8**, **1.03–2.16×** faster where it wins (body-parsing 1.74×, db-list 2.16×, db-insert 1.47×); it is behind on hello-world by 7% (27,795 vs 30,033 = 0.93×) and query-params by 3% (22,059 vs 22,762 = 0.97×) — treat those as ties.
+- Cold start is **~15× faster** than NestJS Express (110ms vs 1,625ms) and **~17× faster** than NestJS Fastify (1,924ms); idle RSS is **~4–5× lower** (21.5MB vs 88.7MB / 100.0MB). p99 latency is 1–2ms for Orbit vs 3–15ms for NestJS Express.
 
 ### vs Node frameworks
 
-- **Express**: Orbit wins **8/8**, **2.17–3.77×** faster (e.g. query-params 14,975 vs 6,915; db-list 9,592 vs 2,685).
-- **Fastify**: Orbit wins **7/8**, **1.08–2.20×** faster where it wins; only query-params is behind, by 12% (14,975 vs 17,048 = 0.88×). Orbit is ~5× faster to start (121ms vs 621ms) and uses ~3× less idle RSS (20.4MB vs 66.7MB).
-- **Raw node:http**: Orbit wins **7/8**, **0.91–2.24×** (only db-insert is behind: 11,831 vs 12,995 = 0.91×) — a full framework on Bun beating a raw Node HTTP server on 7 of 8 scenarios. For context, raw node:http beats Express and NestJS Express 8/8, but loses to Fastify and NestJS Fastify 7/8 (it only wins db-insert).
+- **Express**: Orbit wins **8/8**, **2.74–4.08×** faster (e.g. query-params 22,059 vs 7,145; db-list 14,432 vs 3,741).
+- **Fastify**: Orbit wins **8/8**, **1.09–2.61×** faster (tightest: query-params 22,059 vs 20,219 = 1.09×; widest db-list 14,432 vs 5,520 = 2.61×). Orbit is ~6.6× faster to start (110ms vs 723ms) and uses ~3.1× less idle RSS (21.5MB vs 67.3MB).
+- **Raw node:http**: Orbit wins **5/8** (db-list 2.08×, db-insert 1.78×, json 1.16×, body-parsing 1.15×, db-sqlite 1.14×) and loses hello-world (27,795 vs 29,223 = 0.95×), path-params (22,923 vs 24,843 = 0.92×) and query-params (22,059 vs 25,456 = 0.87×). For context, raw node:http beats Express 8/8, Fastify 8/8 and NestJS Express 8/8, but beats NestJS Fastify only 5/8.
 
 ### vs raw Bun baselines and micro-frameworks
 
-- **Raw Bun.serve** (fetch/routes): Orbit stays within **0.68–1.08×** of the runtime ceiling — hello-world is actually fastest overall (23,976 vs 22,640 / 22,267; within noise); for the other scenarios raw Bun is ~1.08–1.47× faster (json 7% gap, db-sqlite 25%, path 26%, query 29%, body 29%, db-list 31%, db-insert 32%).
-- **Elysia / Hono** (no DI, no decorators, no pipeline): Orbit wins hello-world (+11% vs both) and stays within 0.68–1.11× of Hono and 0.49–1.11× of Elysia; Elysia leads 7/8 scenarios (all except hello-world, up to 2.0× on query-params). For a framework with DI + full pipeline, Orbit lands in the same throughput band as the micro-frameworks while keeping cold start and memory near the raw Bun baselines.
+- **Raw Bun.serve** (fetch/routes): the runtime ceiling. Orbit reaches **44–65%** of the best raw Bun baseline per scenario — raw Bun routes is 1.42–2.29× ahead and raw Bun fetch 1.06–2.05× ahead (closest: db-list 14,432 vs 15,277 fetch = 0.94×). That gap is the routing/param/DI/pipeline cost.
+- **Elysia / Hono** (no DI, no decorators, no pipeline): Elysia leads **8/8** scenarios by 1.01–1.69× (closest db-insert 21,787 vs 22,093 = 0.99×; widest json 21,560 vs 36,543 = 0.59×). Hono leads 6/8 by 1.08–1.37× while Orbit wins db-list (14,432 vs 13,620 = 1.06×) and db-insert (21,787 vs 17,717 = 1.23×). For a framework with DI + full pipeline, Orbit lands in the same throughput band as the micro-frameworks while keeping cold start and memory close to the raw Bun baselines.
 
 ### Reading the results fairly
 
@@ -131,8 +131,8 @@ Cold start is measured from process spawn to the first successful `GET /health`;
 - **Raw baselines**: no DI, decorators or pipeline; the gap to Orbit is the framework cost on Bun (and the gap from raw node:http to Express/Fastify is the Node framework cost).
 - **Micro-frameworks**: pure throughput reference points.
 - **Cold start & RSS** matter for serverless/edge and container density; NestJS starts an order of magnitude slower and uses several times the memory.
-- **Measurements are noisy.** This run used a shared/virtualized macOS host. Within the final run Orbit's hello-world runs were 21.6k and 24.0k; Elysia query-params was 30.4k on one run and 15.2k on the other. Across the 2026-09-22/23 historical runs Orbit hello-world ranged 18.7k–32.6k. Within the final run the median max/min spread between the two measured runs was 1.05×; 5 of 80 target×scenario pairs exceeded 1.25× (Elysia query-params 2.00×, NestJS Express hello-world 1.74×, Raw Bun routes db-list 1.68×, Elysia body-parsing 1.26×, NestJS Express db-list 1.25×), and Orbit's own largest spread was 1.11×. Numbers are best-of-2 × 6s on a single machine — not a statistical benchmark. Treat nearby values as ties and compare only within the same results JSON.
-- **Run settings matter.** An earlier run (2026-09-23, best-of-3 × 10s, Bun 1.3.14) reported higher hello-world req/s for every framework (1.18–1.86×); across all 8 scenarios 3 Elysia/Hono cells were actually lower in the old run (Elysia db-insert 12,815 vs 16,455 = 0.78×; Hono body-parsing 19,672 vs 19,863 = 0.99×; Hono db-list 11,533 vs 12,089 = 0.95×). Measuring windows and host load differ, so do not compare absolute numbers across runs. Ordering is consistent: in the old run Orbit still beat NestJS Express, NestJS Fastify, Fastify and Express 8/8, Hono 5/8 and Elysia 2/8.
+- **Measurements are noisy.** This run used a shared macOS host. Within the final run the median max/min spread between the two measured runs was 1.09×; 15 of 80 target×scenario pairs exceeded 1.25× (largest: NestJS Express db-insert 3,073 vs 4,890 = 1.59×; Raw node:http db-insert 8,250 vs 12,261 = 1.49×; Raw Bun routes db-insert 28,304 vs 39,697 = 1.40×). Orbit's own largest spread was 1.19× (median 1.08×). Numbers are best-of-2 × 6s on a single machine — not a statistical benchmark. Treat nearby values as ties and compare only within the same results JSON.
+- **Run settings matter.** An earlier run (2026-09-23, best-of-3 × 10s, Bun 1.3.14) reported higher hello-world req/s for every framework (1.18–1.86×). The earlier 2026-12-17 run on the workspace build (orbit-core 0.2.4 + unreleased changes) gave Orbit 23,976 hello-world / 21,086 json / 16,753 db-sqlite, so the published 0.3.0/0.2.0 tarball is 1.16–1.38× faster on those three scenarios. Measuring windows and host load differ, so do not compare absolute numbers across runs.
 
 Results depend on the machine — always re-run the suite on your hardware before drawing conclusions for your workload.
 

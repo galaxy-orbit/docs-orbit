@@ -178,7 +178,7 @@ The migration rewrites:
 - `@nestjs/*` imports to `@galaxy-stack/orbit-*` (`@nestjs/common` splits into core + common; platform adapters map to `@galaxy-stack/orbit-platform-bun`; `@nestjs/testing` → `@galaxy-stack/orbit-testing`).
 - `NestFactory.create` to `OrbitFactory.create` (renames the import, strips the generic type argument); `NestFactory.createMicroservice` and `createApplicationContext` are reported with the real replacement (`MicroserviceFactory.create`, or `OrbitFactory.create` + `app.close()`).
 - `bcrypt.hash` / `bcrypt.compare` to `Bun.password.hash` / `Bun.password.verify`.
-- `AuthGuard('jwt')` to the DI-provided `AuthGuard` from `@galaxy-stack/orbit-auth`, warning to configure `AuthModule.forRoot({ jwt: { secret } })` and to add a `@UseFilters` filter whose `catch` tests `instanceof UnauthorizedException` for a 401 response (orbit-core ≤ 0.2.4 ignored `@Catch` metadata; 0.3.0 matches it). Non-JWT strategies warn that a custom guard is required (there is no `JwtAuthGuard` / `LocalAuthGuard`).
+- `AuthGuard('jwt')` to the DI-provided `JwtAuthGuard` from `@galaxy-stack/orbit-auth` (renaming an unused `AuthGuard` import), warning to configure `AuthModule.forRoot({ jwt: { secret } })`; `JwtAuthGuard` reads `Authorization: Bearer <token>`, enforces `@Public()` / `@Roles()`, and its `UnauthorizedException` / `ForbiddenException` map to 401/403 through the core pipeline without a filter. Non-JWT strategies warn that a custom guard is required (there is no `LocalAuthGuard`).
 - Platform types `NestExpressApplication` / `NestFastifyApplication` to `OrbitApplication`.
 - `package.json` dependencies (adds `@galaxy-stack/orbit-*`, drops `@nestjs/cli` / `@nestjs/schematics`, swaps `@nestjs/testing` for `@galaxy-stack/orbit-testing`; adds `reflect-metadata ^0.2.2` only when Nest dependencies were removed; `@nestjs/typeorm` / `@nestjs/mongoose` / `@nestjs/sequelize` are kept and flagged for manual review; a project with no NestJS dependencies is left untouched) and `src/main.ts` bootstrap imports.
 - Backs up modified files to `<file>.bak` unless `--skip-backup`; accepts relative or absolute paths.
@@ -243,9 +243,9 @@ export class UsersController {}
 
 // After (Orbit)
 import { UseGuards } from '@galaxy-stack/orbit-core';
-import { AuthGuard } from '@galaxy-stack/orbit-auth';
+import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 @Controller('users')
 export class UsersController {}
 ```

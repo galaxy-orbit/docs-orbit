@@ -38,7 +38,7 @@ Kết quả được lưu vào `results/` dạng JSON + Markdown (`benchmark-<ti
 
 | Target | Runtime | Nhóm | Stack |
 |---|---|---|---|
-| **Orbit** | Bun 1.4.5 | Full framework | orbit-core 0.2.4 + orbit-common 0.1.15 |
+| **Orbit** | Bun 1.4.5 | Full framework | orbit-core 0.3.0 + orbit-common 0.2.0 (package npm đã publish) |
 | Elysia | Bun 1.4.5 | Micro framework | elysia 1.4.30 |
 | Hono | Bun 1.4.5 | Micro framework | hono 4.13.8 |
 | Fastify | Node 26.9.0 | Framework | fastify 5.12.5 |
@@ -66,43 +66,43 @@ Baseline raw cho biết trần throughput của từng runtime khi không có fr
 
 ## Kết quả
 
-**Môi trường:** macOS (Darwin 25.6.0, x86_64), Intel Core i5-1038NG7 @ 2.00GHz (4 cores / 8 threads), 16 GB RAM; Bun 1.4.5, Node.js 26.9.0. **Tool:** autocannon 7.15.0, 10 connections, 6s/lượt, best-of-2 sau 1s warmup (`--connections=10 --duration=6 --runs=2 --warmup=1 --label=final`), cổng ephemeral, 80/80 kiểm tra conformance đạt, đo ngày 2026-12-17. **Orbit:** orbit-core 0.2.4 + orbit-common 0.1.15 — build từ workspace `packages/` (0.2.4 cộng các thay đổi core/common chưa release; không phải tarball npm 0.2.4). File JSON kết quả: `benchmarks/results/benchmark-2026-12-17T02-43-22-631Z-final.json` (bản sao giống hệt trong repo orbit-cli và packages).
+**Môi trường:** macOS (Darwin 25.6.0, x86_64), Intel Core i5-1038NG7 @ 2.00GHz (4 cores / 8 threads), 16 GB RAM; Bun 1.4.5, Node.js 26.9.0. **Tool:** autocannon 7.15.0, 10 connections, 6s/lượt, best-of-2 sau 1s warmup (`--connections=10 --duration=6 --runs=2 --warmup=1 --label=final`), cổng ephemeral, 80/80 kiểm tra conformance đạt, 0 lỗi/timeout, đo ngày 2026-12-17. **Orbit:** `@galaxy-stack/orbit-core@0.3.0` + `@galaxy-stack/orbit-common@0.2.0` **cài từ npm** trong suite canonical `orbit-cli/benchmarks` (pin `^0.3.0` / `^0.2.0`; đã xác nhận đúng 0.3.0 / 0.2.0 trong `node_modules`). File JSON kết quả: `benchmarks/results/benchmark-2026-12-17T08-37-32-516Z-final.json` (bản sao giống hệt trong repo orbit-cli và packages). Các file `benchmark-2026-12-17T02-43-22-631Z-final` là run workspace build trước đó (0.2.4 + thay đổi chưa release), giữ lại làm lịch sử.
 
 > **Công bằng:** mọi framework chạy với security headers mặc định đều tắt (helmet/secure headers là plugin opt-in ở các framework khác) — Orbit chạy `security: false` để so sánh cùng điều kiện. Core Orbit vẫn bật secure headers mặc định cho người dùng thật. Tất cả server dùng chung schema SQLite, seed 100 row, prepared statement module-level và payload giống nhau, dùng SQLite native của từng runtime (`bun:sqlite` / `node:sqlite`). Giá trị là best-of-N sau warmup; timestamp được bỏ qua khi kiểm conformance.
 
-> **Sửa methodology:** `db-sqlite` giờ gọi `/db/users/42` — row có thật trong seed. Trước đây `/db/users/123` không tồn tại và mỗi framework trả một kiểu kết quả rỗng khác nhau (Orbit 204, Elysia/Express 200 null…), nên số `db-sqlite` cũ không đo cùng một công việc.
+> **Sửa methodology:** `db-sqlite` gọi `/db/users/42` — row có thật trong seed. Trước đây `/db/users/123` không tồn tại và mỗi framework trả một kiểu kết quả rỗng khác nhau (Orbit 204, Elysia/Express 200 null…), nên số `db-sqlite` cũ không đo cùng một công việc.
 
 ### Requests/sec — càng cao càng tốt (đậm = cao nhất mỗi scenario)
 
 | Scenario | Orbit | Raw Bun routes | Raw Bun fetch | Elysia | Hono | Fastify | NestJS Fastify | Raw node:http | Express | NestJS Express |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| hello-world | **23,976** | 22,640 | 22,267 | 21,674 | 21,694 | 19,821 | 17,676 | 11,652 | 6,359 | 5,770 |
-| json-serialization | 21,086 | 21,995 | **22,683** | 21,395 | 21,219 | 12,343 | 12,888 | 10,385 | 6,097 | 5,673 |
-| path-params | 17,813 | 24,093 | 20,531 | **25,339** | 24,157 | 16,458 | 15,710 | 14,871 | 7,818 | 6,962 |
-| query-params | 14,975 | 21,165 | 21,019 | **30,397** | 21,933 | 17,048 | 15,477 | 11,728 | 6,915 | 7,063 |
-| body-parsing | 15,286 | **21,539** | 21,421 | 20,463 | 19,863 | 11,468 | 9,345 | 8,125 | 4,533 | 5,345 |
-| db-sqlite | 16,753 | 22,331 | 17,661 | **22,810** | 16,833 | 11,091 | 10,279 | 9,439 | 5,728 | 5,771 |
-| db-list | 9,592 | **13,980** | 11,909 | 11,864 | 12,089 | 4,357 | 4,634 | 4,285 | 2,685 | 3,366 |
-| db-insert | 11,831 | 14,208 | **17,411** | 16,455 | 16,021 | 7,538 | 7,985 | 12,995 | 3,835 | 5,063 |
+| hello-world | 27,795 | 39,847 | **43,019** | 29,449 | 30,049 | 17,439 | 30,033 | 29,223 | 8,083 | 8,969 |
+| json-serialization | 21,560 | 35,975 | **38,567** | 36,543 | 29,557 | 13,124 | 19,190 | 18,588 | 7,873 | 6,729 |
+| path-params | 22,923 | 32,481 | **46,933** | 30,000 | 30,340 | 19,851 | 22,282 | 24,843 | 8,303 | 6,509 |
+| query-params | 22,059 | **46,604** | 44,235 | 25,959 | 26,147 | 20,219 | 22,762 | 25,456 | 7,145 | 6,700 |
+| body-parsing | 21,536 | **44,581** | 41,177 | 25,035 | 23,725 | 12,143 | 12,366 | 18,773 | 5,284 | 4,300 |
+| db-sqlite | 22,673 | **51,851** | 45,477 | 26,893 | 25,320 | 13,961 | 17,614 | 19,891 | 6,647 | 5,817 |
+| db-list | 14,432 | **31,036** | 15,277 | 16,009 | 13,620 | 5,520 | 6,672 | 6,929 | 3,741 | 2,345 |
+| db-insert | 21,787 | **39,697** | 27,885 | 22,093 | 17,717 | 9,933 | 14,814 | 12,261 | 5,586 | 4,890 |
 
-Orbit so với target dẫn đầu mỗi scenario: hello-world **100%**, json-serialization 93%, path-params 70%, query-params 49%, body-parsing 71%, db-sqlite 73%, db-list 69%, db-insert 68%.
+Orbit so với target dẫn đầu mỗi scenario (đều là baseline raw Bun): hello-world 65%, json-serialization 56%, path-params 49%, query-params 47%, body-parsing 48%, db-sqlite 44%, db-list 47%, db-insert 55%.
 
-Target thắng từng scenario: hello-world **Orbit** (23,976); json-serialization **Raw Bun.serve fetch** (22,683); path-params **Elysia** (25,339); query-params **Elysia** (30,397); body-parsing **Raw Bun.serve routes** (21,539); db-sqlite **Elysia** (22,810); db-list **Raw Bun.serve routes** (13,980); db-insert **Raw Bun.serve fetch** (17,411).
+Target thắng từng scenario: hello-world **Raw Bun.serve fetch** (43,019); json-serialization **Raw Bun.serve fetch** (38,567); path-params **Raw Bun.serve fetch** (46,933); query-params **Raw Bun.serve routes** (46,604); body-parsing **Raw Bun.serve routes** (44,581); db-sqlite **Raw Bun.serve routes** (51,851); db-list **Raw Bun.serve routes** (31,036); db-insert **Raw Bun.serve routes** (39,697).
 
 ### Cold start và bộ nhớ
 
 | Target | Cold start | RSS idle | RSS loaded |
 |---|---:|---:|---:|
-| Raw Bun.serve (routes) | 105ms | 13.3MB | 51.6MB |
-| Hono | 118ms | 20.0MB | 59.1MB |
-| **Orbit** | **121ms** | **20.4MB** | **71.0MB** |
-| Raw node:http | 219ms | 53.2MB | 105.2MB |
-| Raw Bun.serve (fetch) | 322ms | 13.2MB | 50.2MB |
-| Elysia | 336ms | 31.5MB | 74.5MB |
-| Express | 519ms | 58.9MB | 94.9MB |
-| Fastify | 621ms | 66.7MB | 100.5MB |
-| NestJS Fastify | 1,730ms | 99.2MB | 177.7MB |
-| NestJS Express | 2,054ms | 87.6MB | 124.7MB |
+| Raw Bun.serve (routes) | 103ms | 13.5MB | 63.8MB |
+| Raw Bun.serve (fetch) | 104ms | 13.7MB | 57.4MB |
+| **Orbit** | **110ms** | **21.5MB** | **73.8MB** |
+| Hono | 115ms | 21.1MB | 61.2MB |
+| Elysia | 210ms | 28.0MB | 66.3MB |
+| Raw node:http | 211ms | 53.2MB | 93.0MB |
+| Express | 519ms | 59.1MB | 98.9MB |
+| Fastify | 723ms | 67.3MB | 118.7MB |
+| NestJS Express | 1,625ms | 88.7MB | 132.1MB |
+| NestJS Fastify | 1,924ms | 100.0MB | 138.2MB |
 
 Cold start đo từ lúc spawn tiến trình tới lần `GET /health` đầu tiên thành công; RSS đo bằng `ps` cho tiến trình server — idle (sau khi sẵn sàng) và loaded (sau khi đo xong).
 
@@ -110,20 +110,20 @@ Cold start đo từ lúc spawn tiến trình tới lần `GET /health` đầu ti
 
 ### So với các full framework (cùng mặt bằng: DI + decorators + pipeline)
 
-- **NestJS Express**: Orbit thắng **8/8** scenario, nhanh hơn **2.12–4.16×** (ví dụ hello-world 23,976 vs 5,770; body-parsing 15,286 vs 5,345; db-list 9,592 vs 3,366).
-- **NestJS Fastify**: Orbit thắng **7/8**, nhanh hơn **1.13–2.07×** ở các scenario thắng; chỉ query-params chậm hơn 3% (14,975 vs 15,477 = 0.97×).
-- Cold start nhanh hơn **~17×** so với NestJS Express (121ms vs 2,054ms) và **~14×** so với NestJS Fastify (1,730ms); RSS idle thấp hơn **~4–5×** (20.4MB vs 87.6MB / 99.2MB).
+- **NestJS Express**: Orbit thắng **8/8** scenario, nhanh hơn **3.10–6.15×** (ví dụ hello-world 27,795 vs 8,969; body-parsing 21,536 vs 4,300; db-list 14,432 vs 2,345).
+- **NestJS Fastify**: Orbit thắng **6/8**, nhanh hơn **1.03–2.16×** ở các scenario thắng (body-parsing 1.74×, db-list 2.16×, db-insert 1.47×); chậm hơn hello-world 7% (27,795 vs 30,033 = 0.93×) và query-params 3% (22,059 vs 22,762 = 0.97×) — coi như hòa.
+- Cold start nhanh hơn **~15×** so với NestJS Express (110ms vs 1,625ms) và **~17×** so với NestJS Fastify (1,924ms); RSS idle thấp hơn **~4–5×** (21.5MB vs 88.7MB / 100.0MB). p99 latency của Orbit là 1–2ms so với 3–15ms của NestJS Express.
 
 ### So với các framework Node
 
-- **Express**: Orbit thắng **8/8**, nhanh hơn **2.17–3.77×** (ví dụ query-params 14,975 vs 6,915; db-list 9,592 vs 2,685).
-- **Fastify**: Orbit thắng **7/8**, nhanh hơn **1.08–2.20×** ở các scenario thắng; chỉ query-params chậm hơn 12% (14,975 vs 17,048 = 0.88×). Orbit khởi động nhanh hơn ~5× (121ms vs 621ms) và dùng RSS idle ít hơn ~3× (20.4MB vs 66.7MB).
-- **Raw node:http**: Orbit thắng **7/8**, **0.91–2.24×** (chỉ db-insert chậm hơn: 11,831 vs 12,995 = 0.91×) — một full framework trên Bun vượt server HTTP Node thuần ở 7/8 scenario. Để tham chiếu: raw node:http thắng Express và NestJS Express 8/8, nhưng thua Fastify và NestJS Fastify 7/8 (chỉ thắng db-insert).
+- **Express**: Orbit thắng **8/8**, nhanh hơn **2.74–4.08×** (ví dụ query-params 22,059 vs 7,145; db-list 14,432 vs 3,741).
+- **Fastify**: Orbit thắng **8/8**, nhanh hơn **1.09–2.61×** (sát nhất: query-params 22,059 vs 20,219 = 1.09×; rộng nhất db-list 14,432 vs 5,520 = 2.61×). Orbit khởi động nhanh hơn ~6.6× (110ms vs 723ms) và dùng RSS idle ít hơn ~3.1× (21.5MB vs 67.3MB).
+- **Raw node:http**: Orbit thắng **5/8** (db-list 2.08×, db-insert 1.78×, json 1.16×, body-parsing 1.15×, db-sqlite 1.14×) và thua hello-world (27,795 vs 29,223 = 0.95×), path-params (22,923 vs 24,843 = 0.92×), query-params (22,059 vs 25,456 = 0.87×). Để tham chiếu: raw node:http thắng Express 8/8, Fastify 8/8 và NestJS Express 8/8, nhưng chỉ thắng NestJS Fastify 5/8.
 
 ### So với baseline Bun thuần và micro-framework
 
-- **Raw Bun.serve** (fetch/routes): Orbit nằm trong khoảng **0.68–1.08×** so với trần runtime — hello-world thực tế nhanh nhất toàn bảng (23,976 vs 22,640 / 22,267; trong ngưỡng nhiễu); các scenario còn lại raw Bun nhanh hơn ~1.08–1.47× (json cách 7%, db-sqlite 25%, path 26%, query 29%, body 29%, db-list 31%, db-insert 32%).
-- **Elysia / Hono** (không DI, không decorators, không pipeline): Orbit thắng hello-world (+11% so với cả hai) và giữ trong khoảng 0.68–1.11× so với Hono, 0.49–1.11× so với Elysia; Elysia dẫn 7/8 scenario (mọi scenario trừ hello-world, tới 2.0× ở query-params). Với một framework có DI + pipeline đầy đủ, Orbit nằm cùng dải throughput với micro-framework trong khi cold start và bộ nhớ gần với baseline Bun thuần.
+- **Raw Bun.serve** (fetch/routes): trần runtime. Orbit đạt **44–65%** baseline raw Bun tốt nhất mỗi scenario — raw Bun routes nhanh hơn 1.42–2.29× và raw Bun fetch nhanh hơn 1.06–2.05× (sát nhất: db-list 14,432 vs 15,277 fetch = 0.94×). Khoảng cách đó là chi phí routing/param/DI/pipeline.
+- **Elysia / Hono** (không DI, không decorators, không pipeline): Elysia dẫn **8/8** scenario 1.01–1.69× (sát nhất db-insert 21,787 vs 22,093 = 0.99×; rộng nhất json 21,560 vs 36,543 = 0.59×). Hono dẫn 6/8 scenario 1.08–1.37× trong khi Orbit thắng db-list (14,432 vs 13,620 = 1.06×) và db-insert (21,787 vs 17,717 = 1.23×). Với một framework có DI + pipeline đầy đủ, Orbit nằm cùng dải throughput với micro-framework trong khi cold start và bộ nhớ gần với baseline Bun thuần.
 
 ### Đọc kết quả cho công bằng
 
@@ -131,8 +131,8 @@ Cold start đo từ lúc spawn tiến trình tới lần `GET /health` đầu ti
 - **Baseline raw**: không DI, decorators hay pipeline; khoảng cách tới Orbit là chi phí framework trên Bun (và khoảng cách từ raw node:http tới Express/Fastify là chi phí framework trên Node).
 - **Micro-framework**: điểm tham chiếu throughput thuần.
 - **Cold start & RSS** quan trọng cho serverless/edge và mật độ container; NestJS khởi động chậm hơn hàng chục lần và tốn bộ nhớ gấp nhiều lần.
-- **Số đo có nhiễu.** Run này chạy trên máy macOS share/virtualize. Trong run cuối, hai lượt Orbit hello-world là 21.6k và 24.0k; Elysia query-params là 30.4k một lượt và 15.2k lượt kia. Qua các run lịch sử 2026-09-22/23, Orbit hello-world dao động 18.7k–32.6k. Trong run cuối, độ lệch max/min trung vị giữa hai lượt đo là 1.05×; 5/80 cặp target×scenario vượt 1.25× (Elysia query-params 2.00×, NestJS Express hello-world 1.74×, Raw Bun routes db-list 1.68×, Elysia body-parsing 1.26×, NestJS Express db-list 1.25×), còn độ lệch lớn nhất của chính Orbit là 1.11×. Số liệu là best-of-2 × 6s trên một máy — không phải benchmark thống kê. Hãy coi các giá trị sát nhau là hòa và chỉ so trong cùng file JSON kết quả.
-- **Cấu hình đo ảnh hưởng lớn.** Run cũ hơn (2026-09-23, best-of-3 × 10s, Bun 1.3.14) cho req/s hello-world cao hơn ở mọi framework (1.18–1.86×); trên cả 8 scenario có 3 ô Elysia/Hono thực ra thấp hơn ở run cũ (Elysia db-insert 12,815 vs 16,455 = 0.78×; Hono body-parsing 19,672 vs 19,863 = 0.99×; Hono db-list 11,533 vs 12,089 = 0.95×). Cửa sổ đo và tải máy khác nhau, nên đừng so số tuyệt đối giữa các run. Thứ tự vẫn nhất quán: ở run cũ Orbit vẫn thắng NestJS Express, NestJS Fastify, Fastify và Express 8/8, Hono 5/8 và Elysia 2/8.
+- **Số đo có nhiễu.** Run này chạy trên máy macOS share. Trong run cuối, độ lệch max/min trung vị giữa hai lượt đo là 1.09×; 15/80 cặp target×scenario vượt 1.25× (lớn nhất: NestJS Express db-insert 3,073 vs 4,890 = 1.59×; Raw node:http db-insert 8,250 vs 12,261 = 1.49×; Raw Bun routes db-insert 28,304 vs 39,697 = 1.40×). Độ lệch lớn nhất của chính Orbit là 1.19× (trung vị 1.08×). Số liệu là best-of-2 × 6s trên một máy — không phải benchmark thống kê. Hãy coi các giá trị sát nhau là hòa và chỉ so trong cùng file JSON kết quả.
+- **Cấu hình đo ảnh hưởng lớn.** Run cũ hơn (2026-09-23, best-of-3 × 10s, Bun 1.3.14) cho req/s hello-world cao hơn ở mọi framework (1.18–1.86×). Run 2026-12-17 trước đó trên workspace build (orbit-core 0.2.4 + thay đổi chưa release) cho Orbit 23,976 hello-world / 21,086 json / 16,753 db-sqlite, tức tarball 0.3.0/0.2.0 đã publish nhanh hơn 1.16–1.38× ở ba scenario này. Cửa sổ đo và tải máy khác nhau, nên đừng so số tuyệt đối giữa các run.
 
 Kết quả phụ thuộc vào máy — hãy luôn chạy lại bộ benchmark trên máy của bạn trước khi kết luận cho workload cụ thể.
 

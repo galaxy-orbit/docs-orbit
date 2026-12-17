@@ -32,7 +32,7 @@ orbit migrate ./my-nestjs-app
 Công cụ di chuyển sẽ:
 - Cập nhật import từ `@nestjs/*` sang `@galaxy-stack/orbit-*` (`@nestjs/common` tách thành core + common)
 - Viết lại `NestFactory.create` thành `OrbitFactory.create` (đổi tên import và bỏ tham số generic); `NestFactory.createMicroservice` / `createApplicationContext` được báo kèm thay thế thật (`MicroserviceFactory.create`, hoặc `OrbitFactory.create` + `app.close()`)
-- Viết lại `bcrypt.hash`/`bcrypt.compare` thành `Bun.password.hash`/`Bun.password.verify` và `AuthGuard('jwt')` thành `AuthGuard` do DI cung cấp từ `@galaxy-stack/orbit-auth`
+- Viết lại `bcrypt.hash`/`bcrypt.compare` thành `Bun.password.hash`/`Bun.password.verify` và `AuthGuard('jwt')` thành `JwtAuthGuard` do DI cung cấp từ `@galaxy-stack/orbit-auth`
 - Cập nhật `package.json` (thêm `@galaxy-stack/orbit-*` + `reflect-metadata`, bỏ `@nestjs/cli`/`@nestjs/schematics`, đổi `@nestjs/testing` sang `@galaxy-stack/orbit-testing`) và `src/main.ts`
 - Sao lưu file đã sửa thành `<file>.bak` (tắt bằng `--skip-backup`)
 
@@ -127,14 +127,14 @@ async findAll() {
 // Trước (Passport)
 @UseGuards(AuthGuard('jwt'))
 
-// Sau — AuthGuard đọc JWT cấu hình trong AuthModule.forRoot
+// Sau — JwtAuthGuard đọc JWT cấu hình trong AuthModule.forRoot
 import { UseGuards } from '@galaxy-stack/orbit-core';
-import { AuthGuard } from '@galaxy-stack/orbit-auth';
+import { JwtAuthGuard } from '@galaxy-stack/orbit-auth';
 
-@UseGuards(AuthGuard)
+@UseGuards(JwtAuthGuard)
 ```
 
-`AuthGuard` và `JwtAuthGuard` đều được `AuthModule.forRoot({ jwt: { secret }, guard: { extractToken?, validateUser? } })` cung cấp và export. `JwtAuthGuard` khởi tạo độc lập được (`new JwtAuthGuard({ secret })`). Công cụ di chuyển đổi `AuthGuard('jwt')` thành `AuthGuard` do DI cung cấp và cảnh báo cấu hình `AuthModule.forRoot` cùng filter `@Catch(UnauthorizedException)` cho phản hồi 401. Strategy không phải JWT được cảnh báo cần guard tự viết.
+`AuthGuard` và `JwtAuthGuard` đều được `AuthModule.forRoot({ jwt: { secret }, guard: { extractToken?, validateUser? } })` cung cấp và export. `JwtAuthGuard` khởi tạo độc lập được (`new JwtAuthGuard({ secret })`). Công cụ di chuyển đổi `AuthGuard('jwt')` thành `JwtAuthGuard` do DI cung cấp (đổi tên import `AuthGuard` nếu không còn dùng) và cảnh báo cấu hình `AuthModule.forRoot`; `JwtAuthGuard` ném `UnauthorizedException`/`ForbiddenException` và pipeline core tự map thành 401/403, không cần filter. Strategy không phải JWT được cảnh báo cần guard tự viết.
 
 Dịch vụ JWT:
 
