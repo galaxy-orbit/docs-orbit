@@ -2,6 +2,8 @@
 
 Middleware nén phản hồi HTTP cho Orbit. Thương lượng `br`, `gzip` và `deflate` từ header `Accept-Encoding` của client, tôn trọng ngưỡng kích thước, bỏ qua phản hồi không nén được, và đặt `Content-Encoding`, `Content-Length` cùng `Vary: Accept-Encoding`. Xây trên `node:zlib` gốc của Bun (không phụ thuộc JS userland).
 
+Hỗ trợ cả **nén đệm** (mặc định) và **nén streaming** (`stream: true`, pipe body qua transform zlib gốc).
+
 ## Cài đặt
 
 ```bash
@@ -49,6 +51,27 @@ curl -H 'Accept-Encoding: br' -sI http://localhost:3000/json
 
 Đã kiểm chứng trong app Orbit thật: `/json` (10KB) với `Accept-Encoding: br` trả `content-encoding: br`, `vary: Accept-Encoding` và `content-length` đã nén; với `gzip;q=0, deflate` nó chuyển sang `deflate`; body dưới `threshold` và `Accept-Encoding: identity` đi qua nguyên vẹn.
 
+### Chế độ streaming {#streaming-mode}
+
+Với phản hồi lớn hoặc không biết trước độ dài, bật nén streaming:
+
+```typescript
+app.use(createCompressionMiddleware({ stream: true }));
+// hoặc
+app.use(new CompressionMiddleware({ stream: true }));
+// hoặc
+app.use(compression({ stream: true }));
+```
+
+Ở chế độ streaming, body phản hồi được pipe qua `createGzip()` / `createDeflate()` / `createBrotliCompress()` thay vì đệm trong bộ nhớ:
+
+- `Content-Length` bị xoá khỏi phản hồi vì kích thước nén chỉ biết khi stream kết thúc (server gửi phản hồi chunked; output brotli đủ nhỏ để vừa một chunk có thể được server gán độ dài bằng số byte đã nén).
+- `threshold` chỉ được áp dụng khi phản hồi upstream khai báo `Content-Length` đã biết. Stream không rõ độ dài luôn được nén. Dùng `filter` cho quyết định kích thước/đường dẫn với stream không rõ độ dài.
+- Stream/body rỗng được giữ nguyên (không có `Content-Encoding`).
+- Lỗi stream upstream lan tới consumer khi body phản hồi được đọc; client huỷ sẽ dọn pipeline zlib và huỷ stream upstream. Cả hai đều không sinh unhandled rejection.
+- Hàm `compress` tùy chỉnh không thể chạy tăng dần, nên khi có `compress` middleware quay về đường đệm (tôn trọng compressor tùy chỉnh và khôi phục `Content-Length`).
+- `filter`, thương lượng encoding (kể cả `q=0`), `gzipLevel`, `brotliQuality` và gộp `Vary` hoạt động y hệt chế độ đệm.
+
 ## Tùy chọn
 
 `CompressionOptions`:
@@ -60,7 +83,8 @@ curl -H 'Accept-Encoding: br' -sI http://localhost:3000/json
 | `gzipLevel` | `number` | `6` | Mức zlib (0–9) cho gzip và deflate. |
 | `brotliQuality` | `number` | `4` | Chất lượng Brotli (0–11). |
 | `filter` | `(request: Request, response: Response) => boolean` | kiểm content-type + status + cache-control | Trả `false` để bỏ qua nén. |
-| `compress` | `(body: Uint8Array, encoding: CompressionEncoding) => Uint8Array \| Promise<Uint8Array>` | zlib | Hàm nén tùy chỉnh (vd. để tinh chỉnh hoặc test). |
+| `stream` | `boolean` | `false` | Pipe body qua transform zlib gốc thay vì đệm. Xem [Chế độ streaming](#streaming-mode). |
+| `compress` | `(body: Uint8Array, encoding: CompressionEncoding) => Uint8Array \| Promise<Uint8Array>` | zlib | Hàm nén tùy chỉnh (vd. để tinh chỉnh hoặc test). Khi đặt, dùng đường đệm. |
 
 ## Những gì được nén
 
@@ -80,6 +104,8 @@ Tự động bỏ qua:
 - body nhỏ hơn `threshold`
 
 Filter mặc định dựa trên content-type/status/cache-control; truyền `filter` để thêm luật theo path hoặc header.
+
+Ở chế độ streaming: phản hồi không có body, stream rỗng, và stream có `Content-Length` khai báo dưới `threshold` được bỏ qua. Ở chế độ đệm, threshold áp trên độ dài body đã đệm.
 
 ## API
 
@@ -130,7 +156,9 @@ export type { CompressionEncoding, CompressionOptions };
 - `CompressionMiddleware.use` và factory đều là middleware kiểu fetch `(request, next)` — khác với `HelmetMiddleware`/`CsrfMiddleware` kiểu Node từ `orbit-security`, chúng cắm thẳng vào `app.use()`.
 - Dùng `node:zlib` (native trong Bun, không phụ thuộc JS userland) và gọi zlib bất đồng bộ.
 - Với server throughput cao mà CPU là điểm nghẽn, hãy chỉ dùng `gzip` hoặc nâng `threshold` — Brotli quality 4 là cân bằng tốt; quality 11 chậm.
-- Nén toàn bộ body (không streaming): middleware đệm phản hồi, nén rồi đặt `Content-Length`. Với nén streaming cho phản hồi rất lớn, hãy dùng `CompressionStream` hoặc `Bun.gzipSync` trong middleware tùy chỉnh.
-- Package phụ thuộc `@galaxy-stack/orbit-common` và peer tùy chọn `@galaxy-stack/orbit-core >= 0.2.0`.
+- `stream: true` hoạt động với body phản hồi Web `ReadableStream`, body Node `Readable` bọc bằng `Readable.toWeb`, và phản hồi controller của Orbit (được đệm thành `Response` trước khi middleware chạy).
+- Chế độ streaming không thay thế pipeline biết backpressure khi upstream vốn đã streaming: middleware mồi chunk đầu để phát hiện body rỗng, rồi pipe qua zlib với backpressure chuẩn của Node stream.
+- Hàm `compress` tùy chỉnh luôn dùng đường đệm; không có streaming từng phần cho compressor tùy chỉnh.
+- Package phụ thuộc `@galaxy-stack/orbit-common` và peer tùy chọn `@galaxy-stack/orbit-core >= 0.3.0`.
 
 Xem thêm: [CORS & Security Headers](/vi/guide/security-headers) và [@galaxy-stack/orbit-core](/vi/packages/core).
