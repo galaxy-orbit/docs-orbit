@@ -36,7 +36,8 @@ export class AppModule {}
 `DatabaseModule.forRoot(options)` nhận `{ type, url?, host?, port?, database?, username?, password?, ssl?, pool?, logging?, isGlobal? }`. `DatabaseModule.forRootAsync({ useFactory, inject?, imports?, isGlobal? })` cũng có sẵn. Module cung cấp `DATA_SOURCE` (một `BunDataSource`) và alias `BunDataSource`.
 
 ::: info Phạm vi test
-Unit test kiểm tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`). Bộ live (`packages/database/src/datasource/datasource-live.test.ts`) chạy round-trip thật với PostgreSQL, MySQL, LibSQL và MongoDB khi đặt `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (SQLite/LibSQL local file luôn chạy) và tự bỏ qua nếu thiếu — xem [@galaxy-stack/orbit-database](/vi/packages/database#test-tich-hop-live).
+Unit test kiểm tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`). Bộ live (`packages/database/src/datasource/datasource-live.test.ts`) chạy round-trip thật với PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL và MongoDB khi đặt `ORBIT_TEST_LIVE_DB=1` hoặc `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (SQLite/LibSQL local file luôn chạy) và tự bỏ qua nếu thiếu. Bộ live đã được verify với server local thật (33 test, 298 assertion); xem [@galaxy-stack/orbit-database](/vi/packages/database#test-tich-hop-live).
+:::
 
 ## Định nghĩa Schema
 
@@ -111,6 +112,27 @@ export class UserRepository {
 ```
 
 `Repository<T>` có: `findAll()`, `findOne(id)`, `findBy(where)`, `create(entity)`, `update(id, entity)`, `delete(id)`, `count(where?)`. `DrizzleRepository<T>` (và `BaseRepository<T>`) là cài đặt mặc định. Có thể lấy repository qua `dataSource.getRepository(User)` sau khi bảng đã đăng ký bằng `forFeature`.
+
+### Inject repository bằng @InjectRepository
+
+`DatabaseModule.forFeature([User], tableMap)` cung cấp token chuỗi `REPOSITORY_User`, và `@InjectRepository(User)` là decorator cho tham số constructor để inject token đó giúp bạn:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { User } from './user.entity';
+
+@Injectable()
+export class UserService {
+  constructor(@InjectRepository(User) private readonly users: Repository<User>) {}
+
+  findAll() { return this.users.findAll(); }
+  findOne(id: number) { return this.users.findOne(id); }
+  create(data: Partial<User>) { return this.users.create(data); }
+}
+```
+
+`@InjectRepository(Entity)` chỉ nối tham số constructor; gắn lên property chỉ ghi `REPOSITORY_METADATA` để reflection và không inject. Muốn nối property thủ công, dùng `@Inject(getRepositoryToken(Entity))` (hoặc `@Inject('REPOSITORY_User')`), hoặc inject `DATA_SOURCE` rồi gọi `getRepository(User)`.
 
 ## Sử dụng trong Service
 
@@ -216,6 +238,7 @@ export {
   PrimaryKey,
   PrimaryGeneratedColumn,
   InjectRepository,
+  getRepositoryToken,
   Transactional,
   BaseRepository,
   Repository,

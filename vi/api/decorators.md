@@ -15,7 +15,7 @@ import { Module } from '@galaxy-stack/orbit-core';
   imports: [OtherModule],      // Module cần import (class, DynamicModule, forwardRef, factory lười)
   controllers: [MyController], // Controller HTTP
   providers: [MyService],      // Provider có thể tiêm (class, useClass, useValue, useFactory, useExisting)
-  exports: [MyService],        // Provider chia sẻ (metadata; xem giới hạn đóng gói ở trang Module)
+  exports: [MyService],        // Provider chia sẻ (metadata; được thực thi khi bật strictModuleBoundaries)
   global: true,                // Tùy chọn: tương đương @Global()
 })
 class MyModule {}

@@ -49,7 +49,7 @@ await app.listen(3000);
 
 `OrbitFactory.create(rootModule, options?)` compile đồ thị module, resolve controller, dựng route, thu thập enhancer `APP_*` và trả về `OrbitApplication`.
 
-`OrbitApplicationOptions`: `{ port?, hostname?, logger?: boolean | Console, cors?: boolean | CorsOptions, security?: boolean | SecureHeaderOptions, render?: RenderHook }`.
+`OrbitApplicationOptions`: `{ port?, hostname?, logger?: boolean | Console, cors?: boolean | CorsOptions, security?: boolean | SecureHeaderOptions, render?: RenderHook, strictModuleBoundaries?: boolean }`. `strictModuleBoundaries: true` kiểm tra đóng gói module lúc compile: provider/controller chỉ được inject token khai báo cục bộ, được export bởi imports, do module toàn cục cung cấp, token framework (`Container`, `REQUEST`, `APP_*`), hoặc phụ thuộc `@Optional()` — nếu không `create()` reject bằng `ModuleBoundaryError` liệt kê mọi vi phạm (mặc định `false`: container dùng chung).
 
 | Thành viên | Mô tả |
 |---|---|
@@ -80,7 +80,7 @@ await app.listen(3000);
   imports: [],      // Lớp module, DynamicModule, forwardRef(), hoặc factory lười () => Module
   controllers: [],  // Controller HTTP
   providers: [],    // Service/provider injectable
-  exports: [],      // Provider chia sẻ (metadata; container phẳng)
+  exports: [],      // Provider chia sẻ (metadata; được thực thi khi bật strictModuleBoundaries: true)
   global: true,     // Đăng ký provider toàn cục (giống @Global())
 })
 export class AppModule {}
@@ -107,7 +107,7 @@ Core export decorator route, tham số, injectable, module, pipeline, versioning
 - Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`, `getEffectiveScope(token)` (`Scope.REQUEST`/`DEFAULT`/`TRANSIENT` đã tính, hoặc `undefined`)
 - `providersMap` — provider đã đăng ký (`Map<InjectionToken, InstanceWrapper>`)
 
-Quy tắc resolve: constructor injection qua `design:paramtypes` + ghi đè `@Inject`, scope `DEFAULT`/`REQUEST`/`TRANSIENT` với bong bóng phạm vi (provider `DEFAULT` inject token `REQUEST` hoặc phụ thuộc provider `REQUEST` sẽ thành request-scoped), alias `useExisting` thừa hưởng phạm vi hiệu lực của target, factory provider async, và lỗi `Circular dependency detected`. `OrbitFactory.create` cũng đăng ký instance `OrbitApplication` vào container (`container.resolve(OrbitApplication)` / `container.has(OrbitApplication)`), để handler phi HTTP như GraphQL đọc được các đăng ký `app.useGlobalGuards()`/`useGlobalInterceptors()`. Đóng gói module không được thực thi — mọi module dùng chung một container; `exports` chỉ là metadata. `forwardRef()` chỉ hỗ trợ trong `imports` của module.
+Quy tắc resolve: constructor injection qua `design:paramtypes` + ghi đè `@Inject`, scope `DEFAULT`/`REQUEST`/`TRANSIENT` với bong bóng phạm vi (provider `DEFAULT` inject token `REQUEST` hoặc phụ thuộc provider `REQUEST` sẽ thành request-scoped), alias `useExisting` thừa hưởng phạm vi hiệu lực của target, factory provider async, và lỗi `Circular dependency detected`. `OrbitFactory.create` cũng đăng ký instance `OrbitApplication` vào container (`container.resolve(OrbitApplication)` / `container.has(OrbitApplication)`), để handler phi HTTP như GraphQL đọc được các đăng ký `app.useGlobalGuards()`/`useGlobalInterceptors()`. Ranh giới module là **tùy chọn**: mặc định dùng một container chung (một instance mỗi token, chia sẻ giữa các module), `exports` là metadata, còn `strictModuleBoundaries: true` thêm kiểm tra lúc compile (`ModuleBoundaryError`). Module động dedupe theo danh tính object, module tĩnh theo class. `forwardRef()` chỉ hỗ trợ trong `imports` của module.
 
 ## Thứ tự pipeline
 
@@ -140,7 +140,7 @@ Trong interceptor/pipe/guard, hợp đồng dựa trên Promise: `OrbitIntercept
 export { OrbitFactory, BunFactory, GalaxyFactory, OrbitApplication, RequestHandler, RouteExplorer, RouteDefinition, OrbitResponse };
 
 // Lớp chính
-export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry };
+export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry, ModuleBoundaryError, validateModuleBoundaries };
 export { CircuitBreaker, CircuitBreakerRegistry, circuitBreakerRegistry, CircuitOpenError, CircuitTimeoutError };
 export { ClusterManager, GracefulShutdownManager };
 export { VersioningManager, versioningManager };

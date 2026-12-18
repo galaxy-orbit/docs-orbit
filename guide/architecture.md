@@ -29,19 +29,19 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Role |
 |---|---|---|
-| `@galaxy-stack/orbit-core` | 0.3.1 | Application factory (`OrbitFactory`/`BunFactory`), DI container, module compiler, router, execution pipeline, HTTP decorators, resilience/cluster helpers |
-| `@galaxy-stack/orbit-common` | 0.2.0 | Shared decorators, exceptions, pipes, execution contracts, security-header helpers (re-exported by core) |
+| `@galaxy-stack/orbit-core` | 0.3.2 | Application factory (`OrbitFactory`/`BunFactory`), DI container, module compiler, router, execution pipeline, HTTP decorators, resilience/cluster helpers |
+| `@galaxy-stack/orbit-common` | 0.2.1 | Shared decorators, exceptions, pipes, execution contracts, security-header helpers (re-exported by core) |
 | `@galaxy-stack/orbit-config` | 0.1.11 | `ConfigModule`/`ConfigService`, .env loading, profiles, namespaces, Zod validation |
 | `@galaxy-stack/orbit-validation` | 0.1.12 | Zod validation pipes and transform decorators |
 | `@galaxy-stack/orbit-platform-bun` | 0.1.12 | `BunAdapter` — the low-level `Bun.serve` adapter |
-| `@galaxy-stack/orbit-mapped-types` | 0.1.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` with metadata/initializer inheritance |
-| `@galaxy-stack/orbit-cqrs` | 0.1.0 | Command/Query/Event buses, `EventPublisher`, `AggregateRoot` (async/await, no RxJS) |
+| `@galaxy-stack/orbit-mapped-types` | 0.2.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` (variadic + array forms) with metadata/initializer inheritance |
+| `@galaxy-stack/orbit-cqrs` | 0.2.0 | Command/Query/Event buses, `EventPublisher`, `AggregateRoot` (async/await, no RxJS) |
 
 ### Data & messaging
 
 | Package | Version | Role |
 |---|---|---|
-| `@galaxy-stack/orbit-database` | 0.1.12 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, Drizzle entities, transactions |
+| `@galaxy-stack/orbit-database` | 0.1.13 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, Drizzle entities, transactions |
 | `@galaxy-stack/orbit-cache` | 0.1.12 | Memory/Redis cache, `CacheInterceptor`, `@Cacheable`-style decorators |
 | `@galaxy-stack/orbit-event-bus` | 0.7.2 | In-process event bus (`EventBusModule`, `@OnEvent`) |
 | `@galaxy-stack/orbit-queue` | 0.9.2 | Job queues (memory/Redis drivers) |
@@ -96,7 +96,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 | `@galaxy-stack/orbit-docs` (private) | 0.1.0 | API playground and TypeScript SDK generator |
 | `@galaxy-stack/orbit-devtools` | 0.9.2 | `DevtoolsDashboard` + error formatting/typed errors |
 | `@galaxy-stack/orbit-runtime` | 0.1.11 | Bun runtime optimizations |
-| `@galaxy-stack/orbit-compression` | 0.1.0 | HTTP response compression middleware (br/gzip/deflate via `node:zlib`, `Accept-Encoding` negotiation) |
+| `@galaxy-stack/orbit-compression` | 0.2.0 | HTTP response compression middleware (br/gzip/deflate via `node:zlib`, `Accept-Encoding` negotiation) |
 | `@galaxy-stack/orbit-testing` | 0.1.10 | `Test`, E2E helpers, snapshots, contracts, load testing |
 | `orbit-vscode` (private) | 0.1.0 | VS Code snippets, autocomplete, diagnostics |
 
@@ -104,8 +104,8 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 
 | Package | Version | Notes |
 |---|---|---|
-| `@galaxy-stack/orbit-cli` | 0.1.17 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
-| `@galaxy-stack/orbit-mcp` | 0.4.3 | stdio MCP server + skill; see [MCP](/packages/mcp) |
+| `@galaxy-stack/orbit-cli` | 0.1.18 | Bun-only CLI; see [Orbit CLI](/ecosystem/cli) |
+| `@galaxy-stack/orbit-mcp` | 0.4.4 | stdio MCP server + skill; see [MCP](/packages/mcp) |
 
 ## Release & publishing
 
@@ -119,7 +119,7 @@ A release starts in the monorepo and ends in each package's standalone repositor
 Notes:
 
 - **The monorepo has no publish workflow.** `galaxy-orbit/packages` is private, so OIDC trusted publishing cannot authenticate from it; its only workflow is `ci.yml` (typecheck, build, unit tests + coverage, e2e). `publish.yml` lives in each standalone repository.
-- **Brand-new package names** have no trusted-publisher registration until the package exists on npm: the standalone `publish.yml` detects that `npm view <pkg> version` fails and skips the publish step with a warning. Bootstrap the first release once by hand (create the standalone repo and publish with npm credentials, or `npm stage publish` + maintainer approval), then register the repo/workflow as a trusted publisher on npmjs.com. `orbit-compression`, `orbit-cqrs` and `orbit-mapped-types` were bootstrapped this way at **0.1.0** (published on npm); they publish automatically through OIDC after their trusted-publisher registration, while later releases of every older package already use the OIDC flow above.
+- **Brand-new package names** start with a one-time manual bootstrap: npm has no pending trusted-publisher registration for a package that does not exist yet, so the first release is published by hand (or via `npm stage publish` + maintainer approval) and the repository/workflow is then registered as a trusted publisher on npmjs.com. The standalone `publish.yml` detects a package that is not on npm yet (`npm view <pkg> version` fails), skips the publish step with a warning and resumes OIDC publishing once the package exists. `orbit-compression`, `orbit-cqrs` and `orbit-mapped-types` completed this bootstrap (0.1.0 manual, **0.1.1 published by CI** with OIDC + provenance), so every later release of those packages uses the same OIDC flow as the older packages.
 - **`orbit-cli` and `orbit-mcp`** are separate repositories with their own changeset-driven `publish.yml` (also OIDC trusted publishing); they run `bunx changeset version`, commit the bump back to `main`, and publish — `orbit-mcp` also rebuilds its `.mcpb` bundle before publishing.
 - **This documentation site** (`galaxy-orbit/docs-orbit`) auto-deploys to Vercel on every push to `main`; see [Deploying the Docs to Vercel](/deploy-to-vercel).
 
@@ -137,7 +137,7 @@ Notes:
 
 Most of these are tracked in the packages repo ROADMAP (`packages/ROADMAP.md`, "Known limitations"); the rest are documented design choices, not bugs in the docs:
 
-- **No deep module encapsulation** — every module's providers are registered in one flat container, so any provider is resolvable from anywhere; `imports`/`exports` are metadata (used for global modules and devtools graphs). Re-exporting a whole module in `exports` is not supported.
+- **Module boundaries are opt-in validation, not a rewritten container** — by default every module's providers are registered in one shared container (one instance per token, shared across modules like NestJS's shared-instance caveat), so a provider is resolvable from anywhere. Pass `OrbitFactory.create(AppModule, { strictModuleBoundaries: true })` to fail bootstrap with a `ModuleBoundaryError` when a provider/controller injects a token that is not declared locally, exported by its imports, provided by a global module, a framework token, or `@Optional()`. Re-exporting a whole module in `exports` is still not supported. See [Module boundaries](/guide/modules#module-boundaries).
 - **API versioning is standalone** — `VersioningManager`, `versioningManager`, `@Version()`, `VERSION_NEUTRAL` and `VERSION_METADATA` exist, but there is no `app.enableVersioning()` and the router does not strip/match versions automatically. Wire it in middleware/guards if you need it.
 - **No CQRS sagas** — `@galaxy-stack/orbit-cqrs` has buses, event publisher and aggregate roots, but no `@Saga()`; compose event handlers or use the queue package.
 - **HTTP compression is opt-in and whole-body** — core does not enable it by default; add `createCompressionMiddleware()` from `@galaxy-stack/orbit-compression` with `app.use()` (br/gzip/deflate, threshold, Vary). The middleware buffers the response before compressing, so there is no streaming compression for very large responses (use `CompressionStream` in a custom middleware); see [Compression](/packages/compression).
@@ -146,7 +146,7 @@ Most of these are tracked in the packages repo ROADMAP (`packages/ROADMAP.md`, "
 - **GraphQL guards and interceptors run inside `GraphQLHandler`** (since `orbit-graphql` 0.1.17, with `orbit-core >= 0.3.1` for imperative app globals and request-scoped resolvers) — `APP_GUARD`/`APP_INTERCEPTOR`, `app.useGlobal*()`, module `guards`/`interceptors`, resolver `@UseGuards()`/`@UseInterceptors()` and Orbit parameter decorators apply to queries, mutations, `@ResolveField` and subscriptions. GraphQL failures still answer HTTP 200 with an `errors` array; see [GraphQL guards and interceptors](/guide/graphql#guards-and-interceptors).
 - **Throttler has no extra NestJS options** — named/multiple tiers (`throttlers: [...]`), `@Throttle` `keyGenerator`, per-tier `getTracker`/`skipIf`/`ignoreUserAgents`, `@SkipThrottle({ tier: true })` and function-valued `limit`/`ttl` are supported; `blockDuration`, IPv6 subnet prefixes and the array-form module shorthand are not. See [Rate limiting](/guide/rate-limiting#named-multiple-limits).
 - **Cache static keys are URL-scoped** — `@CacheKey('product')` on `GET /products/:id` stores under `product:GET:/products/1` (method + path + query); function keys are used verbatim. Contexts without a Web `Request` in `getArgs()` keep the legacy argument-hash suffix. When migrating from an earlier cache build, keys written under the old arg-hash suffix (`base:<hash>`) are not read by the URL-scoped lookup — flush or invalidate once after upgrading. See [Caching](/guide/caching) for details.
-- **Live tests are opt-in and skip cleanly** — the default run covers SQLite in memory and fake RESP sockets; Redis cache/throttler storage live blocks run when a local Redis answers on `redis://127.0.0.1:6379/15` (auto-skip otherwise, `ORBIT_TEST_REDIS_URL` / `ORBIT_TEST_REDIS=0|1` overrides), and Postgres/MySQL/MongoDB/LibSQL live database tests are gated on `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (see [Database](/packages/database)).
+- **Live tests are opt-in and skip cleanly** — the default run stays hermetic (SQLite in memory and fake RESP sockets). The live suites are shipped and verified against real servers: Redis cache/throttler blocks run when a local Redis answers on `redis://127.0.0.1:6379/15` (auto-skip otherwise, `ORBIT_TEST_REDIS_URL` / `ORBIT_TEST_REDIS=0|1` overrides), and the database live suite runs PostgreSQL, MySQL, LibSQL and MongoDB when `ORBIT_TEST_LIVE_DB=1` or `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` is set (see [Database](/packages/database#live-integration-tests)).
 
 ## What to read next
 

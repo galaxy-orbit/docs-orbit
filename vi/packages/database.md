@@ -19,7 +19,7 @@ bun add @galaxy-stack/orbit-database drizzle-orm
 | MongoDB | Driver `mongodb` gốc — chỉ quản lý lifecycle kết nối; không có Drizzle repository/raw SQL/transaction |
 
 ::: info Phạm vi test
-Unit test chạy tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`); bộ live trong `packages/database/src/datasource/datasource-live.test.ts` chạy round-trip thật với PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL và MongoDB khi đặt biến môi trường tương ứng, và tự bỏ qua nếu thiếu (SQLite/LibSQL local file luôn chạy). Xem [Test tích hợp live](#test-tich-hop-live).
+Unit test chạy tầng repository trên SQLite trong bộ nhớ (`bun:sqlite`); bộ live trong `packages/database/src/datasource/datasource-live.test.ts` chạy round-trip thật với PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL và MongoDB khi đặt `ORBIT_TEST_LIVE_DB=1` hoặc biến môi trường tương ứng, và tự bỏ qua nếu thiếu (SQLite/LibSQL local file luôn chạy). Đã verify với server local thật: **33 test / 298 assertion** pass. Xem [Test tích hợp live](#test-tich-hop-live).
 :::
 
 ## Thiết lập
@@ -172,6 +172,27 @@ export class UserRepository {
 
 `DrizzleRepository<T>` (và lớp cơ sở `BaseRepository<T>`) triển khai đầy đủ interface `Repository<T>`: `findAll`, `findOne`, `findBy`, `create`, `update`, `delete`, `count`. Để truy cập Drizzle trực tiếp, dùng `DrizzleRepository` (`getQueryBuilder()`, `getRawDb()`, `getTable()`) hoặc `dataSource.getDrizzle()`.
 
+### Inject repository bằng @InjectRepository
+
+`DatabaseModule.forFeature([User], tableMap)` cung cấp token `REPOSITORY_User`. Gắn `@InjectRepository(User)` lên **tham số constructor** để inject trực tiếp — không cần tự tra cứu `DATA_SOURCE`:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { User } from './user.entity';
+
+@Injectable()
+export class UserService {
+  constructor(@InjectRepository(User) private readonly users: Repository<User>) {}
+
+  findAll() { return this.users.findAll(); }
+  findOne(id: number) { return this.users.findOne(id); }
+  create(data: Partial<User>) { return this.users.create(data); }
+}
+```
+
+`@InjectRepository(Entity)` ghi token DI của core là `REPOSITORY_<EntityName>` (cùng token mà `getRepositoryToken(Entity)` trả về và `forFeature` cung cấp). Nó chỉ nối tham số constructor; gắn lên property chỉ ghi `REPOSITORY_METADATA` để reflection mà không inject. Muốn nối property thủ công, dùng `@Inject(getRepositoryToken(Entity))` (hoặc `@Inject('REPOSITORY_User')`); inject `DATA_SOURCE` rồi gọi `dataSource.getRepository(User)` vẫn được hỗ trợ và tương đương.
+
 ## Giao dịch
 
 Dùng decorator `@Transactional()` trên service có thuộc tính `dataSource`. Decorator bọc lời gọi trong `dataSource.transaction()` và hoán đổi `this.dataSource` sang `BunDataSource` của giao dịch trong suốt thời gian thực thi phương thức:
@@ -272,7 +293,7 @@ bun test packages/database/src/datasource/datasource-live.test.ts
 | `ORBIT_TEST_LIBSQL_URL` | URL LibSQL/Turso; bỏ trống → file local tạm |
 | `ORBIT_TEST_LIBSQL_AUTH_TOKEN` | Auth token cho LibSQL remote |
 
-URL mặc định khi `ORBIT_TEST_LIVE_DB=1`: `postgres://orbit@127.0.0.1:55432/orbit_test`, `mysql://root@127.0.0.1:33306/orbit_test`, `mongodb://127.0.0.1:27017`. Mỗi driver được probe với timeout ngắn nên service không chạy sẽ skip thay vì fail. Bảng/collection dùng tên duy nhất mỗi lần chạy và được drop sau đó; file tạm được xoá. Đã verify live: PostgreSQL 17 (`pg`), MySQL 9.6 (`mysql2`), MongoDB standalone, SQLite local, LibSQL local `file:`. Fallback `postgres` (postgres.js) chưa cài/verify.
+URL mặc định khi `ORBIT_TEST_LIVE_DB=1`: `postgres://orbit@127.0.0.1:55432/orbit_test`, `mysql://root@127.0.0.1:33306/orbit_test`, `mongodb://127.0.0.1:27017`. Mỗi driver được probe với timeout ngắn nên service không chạy sẽ skip thay vì fail. Bảng/collection dùng tên duy nhất mỗi lần chạy và được drop sau đó; file tạm được xoá. Đã verify live: PostgreSQL 17 (`pg`), MySQL 9.6 (`mysql2`), MongoDB standalone, SQLite local, LibSQL local `file:` — **33 pass / 0 fail / 298 assertion** cho toàn bộ file với `ORBIT_TEST_LIVE_DB=1`. Fallback `postgres` (postgres.js) chưa cài/verify.
 
 ### Ghi chú driver
 
@@ -300,6 +321,7 @@ export {
   PrimaryKey,
   PrimaryGeneratedColumn,
   InjectRepository,
+  getRepositoryToken,
   Transactional,
 };
 ```

@@ -38,11 +38,26 @@ export class LoginDto extends PickType(CreateUserDto, ['email', 'password'] as c
 // Everything except password: OmitCreateUserDto
 export class PublicUserDto extends OmitType(CreateUserDto, ['password'] as const) {}
 
-// Merge two DTOs into one: IntersectionUserWithRoleDto
-export class UserWithRoleDto extends IntersectionType([CreateUserDto, RoleDto]) {}
+// Merge DTOs into one (NestJS 11 variadic form): IntersectionUserWithRoleDto
+export class UserWithRoleDto extends IntersectionType(CreateUserDto, RoleDto) {}
+
+// The legacy array form is still supported:
+export class LegacyUserWithRoleDto extends IntersectionType([CreateUserDto, RoleDto]) {}
 ```
 
 Each helper returns a real class (`Type`) that can be used with `@Body()`, `ValidationPipe`, `ZodValidationPipe`, Swagger schema generation and transform decorators.
+
+`IntersectionType` accepts **both** NestJS 11's variadic form and Orbit's original array form; a trailing plain options object is detected automatically in either form:
+
+```typescript
+IntersectionType(UserDto, RoleDto)                              // variadic
+IntersectionType(UserDto, RoleDto, AuditDto)                    // three classes
+IntersectionType(UserDto, RoleDto, { inheritInitializers: false }) // variadic + options
+IntersectionType([UserDto, RoleDto])                            // legacy array
+IntersectionType([UserDto, RoleDto], { decorator: ApiProperty })   // legacy array + options
+```
+
+Calling it with no class references, or with a non-class argument, throws a `TypeError`.
 
 ### Options
 
@@ -74,6 +89,7 @@ PartialType<T>(classRef: Type<T>, options?: PartialTypeOptions): MappedType<Part
 PickType<T, K extends keyof T>(classRef: Type<T>, keys: readonly K[], options?: PickTypeOptions): MappedType<Pick<T, K>>
 OmitType<T, K extends keyof T>(classRef: Type<T>, keys: readonly K[], options?: OmitTypeOptions): MappedType<Omit<T, K>>
 IntersectionType<T extends readonly Type[]>(classRefs: T, options?: IntersectionTypeOptions): MappedType<IntersectClasses<T>>
+IntersectionType<T extends Type[]>(...classRefs: [...T, IntersectionTypeOptions?]): MappedType<IntersectClasses<T>>
 ```
 
 Helpers:
@@ -88,7 +104,7 @@ Helpers:
 
 ## NestJS migration
 
-Replace `@nestjs/mapped-types` with `@galaxy-stack/orbit-mapped-types`. There is no `class-validator` integration: validation is done with Zod via `orbit-validation` / `orbit-common`, so the default decorator copies Orbit metadata instead of validation decorators. Pass `decorator` to apply your own property decorator.
+Replace `@nestjs/mapped-types` with `@galaxy-stack/orbit-mapped-types`. The variadic `IntersectionType(A, B)` signature matches `@nestjs/mapped-types` v11, and the older array form `IntersectionType([A, B])` keeps working. There is no `class-validator` integration: validation is done with Zod via `orbit-validation` / `orbit-common`, so the default decorator copies Orbit metadata instead of validation decorators. Pass `decorator` to apply your own property decorator.
 
 ## Exports
 

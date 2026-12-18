@@ -203,7 +203,7 @@ export class UserModule {}
 
 ## Module Boundaries
 
-In the current core, `ModuleScanner` registers providers of every module in **one shared container** — there is no module encapsulation, so a provider can be resolved across modules even without `exports`. `exports` is retained as public metadata (and used for global modules). Still list providers you intend to share in `exports` so the API stays NestJS-compatible:
+By default `ModuleScanner` registers providers of every module in **one shared container**, so a provider can be resolved across modules even without `exports`; a token resolves to one shared instance across every importer. `exports` is public metadata (and feeds global modules and devtools graphs). Still list providers you intend to share in `exports`:
 
 ```typescript
 @Module({
@@ -212,5 +212,13 @@ In the current core, `ModuleScanner` registers providers of every module in **on
 })
 export class UserModule {}
 ```
+
+To enforce those boundaries at compile time, opt into strict validation:
+
+```typescript
+const app = await OrbitFactory.create(AppModule, { strictModuleBoundaries: true });
+```
+
+Bootstrap then throws `ModuleBoundaryError` (listing every violation) if any provider or controller injects a token that is not declared in its own module, exported by its imports (directly or via re-export), provided by a global module, a framework token (`Container`, `REQUEST`, `APP_*`), or an `@Optional()` dependency. The container itself is unchanged: the default mode stays flat and shared. See [Module boundaries](/guide/modules#module-boundaries) for the full rules and error shape.
 
 See [Modules](/guide/modules) and [Providers](/guide/providers).

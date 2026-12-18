@@ -125,6 +125,28 @@ export class DatabaseModule {
 }
 ```
 
+### Nhiều module động cùng một class
+
+Mỗi **instance module động** được biên dịch độc lập, nên một class module có thể cung cấp nhiều factory trong cùng mảng `imports`:
+
+```typescript
+@Module({
+  imports: [
+    DatabaseModule.forRoot({ type: 'sqlite', database: ':memory:' }),
+    DatabaseModule.forFeature([User], new Map([[User, users]])),
+  ],
+})
+export class AppModule {}
+```
+
+`forRoot()` và `forFeature()` đều trả `DynamicModule` với `module` là `DatabaseModule`; cả hai đều được quét, đều đóng góp provider/export và provider của chúng không ghi đè lên nhau. Quy tắc:
+
+- **Module động dedupe theo danh tính object.** Hai object khác nhau từ `forRoot()` / `forFeature()` (hoặc hai lần gọi `forFeature` cho entity khác nhau) đều được biên dịch. Cùng một object `DynamicModule` được tham chiếu hai lần chỉ biên dịch một lần.
+- **Module tĩnh dedupe theo class.** Module class được import qua nhiều đường (diamond import) chỉ biên dịch một lần và dùng chung provider.
+- `getAllModules()` / devtools liệt kê mọi instance module đã biên dịch (một entry cho mỗi module động khác nhau cộng một entry cho mỗi class tĩnh).
+- Provider toàn cục `APP_GUARD` / `APP_PIPE` / `APP_INTERCEPTOR` / `APP_FILTER` được thu theo từng instance đã biên dịch: hai instance động khác nhau đóng góp riêng, instance dùng chung chỉ tính một lần.
+- Middleware `configure()` vẫn chạy một lần cho mỗi class module dù có nhiều instance động cùng chia sẻ class đó.
+
 ## Re-export Module
 
 Scanner không hỗ trợ re-export module đã import; hãy export provider của nó:
@@ -152,8 +174,46 @@ export class UserModule {}
 
 `forwardRef()` chỉ được `ModuleScanner` xử lý trong `imports`. Với phụ thuộc vòng tròn giữa các provider (constructor), container không hỗ trợ `forwardRef` — hãy tách logic hoặc dùng factory/setter để phá vòng.
 
-## Toàn cục vs. Exports (giới hạn hiện tại)
+## Ranh giới Module
 
-- Đóng gói module (chỉ thấy provider qua exports) chưa được thực thi; mọi provider nằm chung một container phẳng.
-- Phần tử `exports` là module bị bỏ qua (chỉ token provider mới có ý nghĩa).
+Mặc định Orbit dùng **một container dùng chung**: `ModuleScanner` đăng ký provider của mọi module vào cùng một container, nên provider vẫn resolve chéo module dù không có `exports`. `exports` được giữ như metadata công khai (dùng cho global module và đồ thị devtools), và một token vẫn resolve thành **một instance dùng chung** cho mọi module inject nó (cùng lưu ý shared-instance như NestJS).
+
+Bạn có thể bật **kiểm tra ranh giới lúc compile** mà không đổi mô hình runtime đó:
+
+```typescript
+import { OrbitFactory, ModuleBoundaryError } from '@galaxy-stack/orbit-core';
+
+// Fail-fast lúc bootstrap nếu provider/controller inject token không thấy được
+const app = await OrbitFactory.create(AppModule, { strictModuleBoundaries: true });
+```
+
+Với `strictModuleBoundaries: true` (mặc định `false`), compiler kiểm tra mọi module đã biên dịch trước khi đăng ký bất cứ thứ gì. Provider, controller hoặc class module chỉ được inject token khi:
+
+- **khai báo trong cùng module** (`providers` / `controllers` của chính nó);
+- **được export bởi module nó import** trực tiếp, hoặc re-export gián tiếp qua chuỗi import;
+- **do module toàn cục cung cấp** — `@Global()`, `@Module({ global: true })`, hoặc `DynamicModule` có `global: true`;
+- là **token framework**: `Container`, `REQUEST`, `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, hoặc bất kỳ class module nào.
+
+Phụ thuộc tùy chọn (`@Optional()`) được miễn kiểm tra — được phép resolve thành `undefined`. Khi kiểm tra thất bại, bootstrap reject bằng **`ModuleBoundaryError`** gom mọi vi phạm thay vì dừng ở lỗi đầu tiên:
+
+```typescript
+try {
+  await OrbitFactory.create(AppModule, { strictModuleBoundaries: true });
+} catch (error) {
+  if (error instanceof ModuleBoundaryError) {
+    for (const violation of error.violations) {
+      console.error(violation.module.name, violation.consumerKind, violation.consumer, '->', violation.dependency);
+      console.error(violation.message);
+    }
+  }
+}
+```
+
+Mỗi vi phạm mang `{ module, consumerKind: 'provider' | 'controller' | 'module', consumer, dependency, message }`; `error.message` liệt kê sẵn mọi offender và cách sửa (khai báo provider trong module, import module export nó, hoặc đánh dấu module `@Global()`). `ModuleBoundaryError`, `validateModuleBoundaries` và kiểu `ModuleBoundaryViolation` được export từ `@galaxy-stack/orbit-core`, và `new ModuleCompiler(container, scanner, { strictModuleBoundaries: true })` cho công cụ tùy chỉnh dùng cùng kiểm tra.
+
+Lưu ý thiết kế:
+
+- **Mặc định vẫn phẳng.** Không bật option thì inject chéo module vẫn hoạt động y như trước — không phá ứng dụng hay thư viện hiện có dựa vào provider dùng chung mà không khai báo `exports`.
+- **Kiểm tra là bước lúc bootstrap, không phải sandbox runtime.** Container vẫn resolve mọi token đã đăng ký; chế độ strict bắt phụ thuộc chéo module ngoài ý muốn ngay khi compile module graph.
+- Phần tử `exports` là **module** vẫn bị bỏ qua (chỉ token provider mới có ý nghĩa; hãy re-export provider).
 - Provider của module toàn cục được đăng ký toàn ứng dụng, trước các module thường.

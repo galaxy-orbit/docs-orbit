@@ -19,7 +19,7 @@ bun add @galaxy-stack/orbit-database drizzle-orm
 | MongoDB | Native `mongodb` driver — connection lifecycle only; no Drizzle repositories/raw SQL/transactions |
 
 ::: info Test coverage
-Unit tests run the repository layer against in-memory SQLite (`bun:sqlite`); a live suite in `packages/database/src/datasource/datasource-live.test.ts` runs real round-trips against PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL and MongoDB when the matching environment variable is set, and skips cleanly otherwise (SQLite/LibSQL local files always run). See [Live integration tests](#live-integration-tests).
+Unit tests run the repository layer against in-memory SQLite (`bun:sqlite`); a live suite in `packages/database/src/datasource/datasource-live.test.ts` runs real round-trips against PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL and MongoDB when `ORBIT_TEST_LIVE_DB=1` or the matching environment variable is set, and skips cleanly otherwise (SQLite/LibSQL local files always run). Verified against real local servers: **33 tests / 298 assertions** pass. See [Live integration tests](#live-integration-tests).
 :::
 
 ## Setup
@@ -172,6 +172,27 @@ export class UserRepository {
 
 The built-in `DrizzleRepository<T>` (and the `BaseRepository<T>` base class) implement the full `Repository<T>` interface: `findAll`, `findOne`, `findBy`, `create`, `update`, `delete`, `count`. For raw Drizzle access use `DrizzleRepository` directly (`getQueryBuilder()`, `getRawDb()`, `getTable()`) or `dataSource.getDrizzle()`.
 
+### Injecting a repository with @InjectRepository
+
+`DatabaseModule.forFeature([User], tableMap)` provides the `REPOSITORY_User` token. Decorate a **constructor parameter** with `@InjectRepository(User)` to inject it directly — no manual `DATA_SOURCE` lookup needed:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { User } from './user.entity';
+
+@Injectable()
+export class UserService {
+  constructor(@InjectRepository(User) private readonly users: Repository<User>) {}
+
+  findAll() { return this.users.findAll(); }
+  findOne(id: number) { return this.users.findOne(id); }
+  create(data: Partial<User>) { return this.users.create(data); }
+}
+```
+
+`@InjectRepository(Entity)` writes the core DI token `REPOSITORY_<EntityName>` (the same token `getRepositoryToken(Entity)` returns and `forFeature` provides). It only wires constructor parameters; applied to a property it just records `REPOSITORY_METADATA` for reflection without injecting. For manual property wiring use `@Inject(getRepositoryToken(Entity))` (or `@Inject('REPOSITORY_User')`); injecting `DATA_SOURCE` and calling `dataSource.getRepository(User)` remains supported and equivalent.
+
 ## Transactions
 
 Use the `@Transactional()` decorator on a service that exposes its `dataSource` property. The decorator wraps the call in `dataSource.transaction()` and swaps `this.dataSource` for the transactional `BunDataSource` for the duration of the method:
@@ -272,7 +293,7 @@ bun test packages/database/src/datasource/datasource-live.test.ts
 | `ORBIT_TEST_LIBSQL_URL` | LibSQL/Turso URL; unset → temporary local file |
 | `ORBIT_TEST_LIBSQL_AUTH_TOKEN` | Auth token for remote LibSQL |
 
-Default URLs with `ORBIT_TEST_LIVE_DB=1`: `postgres://orbit@127.0.0.1:55432/orbit_test`, `mysql://root@127.0.0.1:33306/orbit_test`, `mongodb://127.0.0.1:27017`. Each driver is probed with a short timeout, so an unreachable service skips instead of failing. Tables/collections use unique per-run names and are dropped afterwards; temporary files are removed. Verified live: PostgreSQL 17 (`pg`), MySQL 9.6 (`mysql2`), MongoDB standalone, SQLite local file, LibSQL local `file:`. The `postgres` (postgres.js) fallback is not installed/verified.
+Default URLs with `ORBIT_TEST_LIVE_DB=1`: `postgres://orbit@127.0.0.1:55432/orbit_test`, `mysql://root@127.0.0.1:33306/orbit_test`, `mongodb://127.0.0.1:27017`. Each driver is probed with a short timeout, so an unreachable service skips instead of failing. Tables/collections use unique per-run names and are dropped afterwards; temporary files are removed. Verified live: PostgreSQL 17 (`pg`), MySQL 9.6 (`mysql2`), MongoDB standalone, SQLite local file, LibSQL local `file:` — **33 pass / 0 fail / 298 assertions** for the whole file with `ORBIT_TEST_LIVE_DB=1`. The `postgres` (postgres.js) fallback is not installed/verified.
 
 ### Driver notes
 
@@ -300,6 +321,7 @@ export {
   PrimaryKey,
   PrimaryGeneratedColumn,
   InjectRepository,
+  getRepositoryToken,
   Transactional,
 };
 ```

@@ -124,7 +124,7 @@ export class AppModule {}
 `ThrottlerRedisStorage` (not `RedisThrottlerStorage`) accepts `{ host?, port?, password?, db?, keyPrefix?, url?, commandTimeoutMs? }`. It connects lazily on the first command (an explicit `await storage.connect()` still works), coalesces concurrent connects, and has `ping()`. `ThrottlerMemoryStorage` is the default. Both implement `ThrottlerStorage` (`increment(key, ttl)`, `get(key)`, `reset(key)`). Call `storage.disconnect()` (Redis) or `storage.destroy()` (memory) on shutdown to clear timers/sockets.
 
 ::: info Redis live tests
-`ThrottlerRedisStorage` is unit-tested against a fake RESP socket **and** by a live Redis block in `packages/throttler/src/storage/redis.storage.test.ts`. The live block auto-skips when Redis is unreachable (fast TCP PING gate); it uses `redis://127.0.0.1:6379/15` by default (db 15 reserved, no `FLUSHDB`), overridable with `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`. Force-skip with `ORBIT_TEST_REDIS=0`, force-enable for AUTH servers with `ORBIT_TEST_REDIS=1`.
+`ThrottlerRedisStorage` is unit-tested against a fake RESP socket **and** by a live Redis block in `packages/throttler/src/storage/redis.storage.test.ts`. The live block auto-skips when Redis is unreachable (fast TCP PING gate); it uses `redis://127.0.0.1:6379/15` by default (db 15 reserved, no `FLUSHDB`), overridable with `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`. Force-skip with `ORBIT_TEST_REDIS=0`, force-enable for AUTH servers with `ORBIT_TEST_REDIS=1`. Verified against a local Redis: the live block runs **23 tests / 98 assertions** and passes (47 tests / 240 assertions combined with the cache live block).
 
 ## Sliding Window Algorithm
 

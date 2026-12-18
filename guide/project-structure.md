@@ -83,7 +83,7 @@ export class UsersModule {}
 ## Conventions
 
 - **One module per feature** — keep related controllers/providers together.
-- **Shared modules** — mark cross-cutting modules `@Global()` or `{ global: true }` so their providers are registered globally (`exports` is metadata; the container is flat today).
+- **Shared modules** — mark cross-cutting modules `@Global()` or `{ global: true }` so their providers are registered globally (`exports` is metadata; the container is shared by default, and `strictModuleBoundaries: true` validates imports/exports at bootstrap).
 - **DTOs** — use Zod schemas / `createZodDto` (optionally derived with `@galaxy-stack/orbit-mapped-types`) for input validation.
 - **Separation of concerns** — controllers handle HTTP, services hold business logic, repositories/data-source handle persistence.
 - **Pipeline** — put cross-cutting guards/pipes/interceptors/filters in `src/common/` and register global ones with `APP_*` providers (collectable from any module) or `app.useGlobal*()`.

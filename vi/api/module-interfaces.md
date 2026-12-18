@@ -18,7 +18,7 @@ interface ModuleMetadata {
 }
 ```
 
-`imports` nhận class module, object `DynamicModule`, tham chiếu `forwardRef()`, và factory lười `() => Module`. `exports` nhận token provider hoặc object provider; ở core hiện tại, đóng gói module chưa được thực thi (mọi provider được đăng ký vào một container phẳng) — xem [Module](/vi/guide/modules).
+`imports` nhận class module, object `DynamicModule`, tham chiếu `forwardRef()`, và factory lười `() => Module`. Nhiều module động cùng một class (vd. `forRoot()` + `forFeature()`) đều được biên dịch; class tĩnh dedupe theo metatype và cùng một object `DynamicModule` dedupe theo danh tính. `exports` nhận token provider hoặc object provider; mặc định mọi provider được đăng ký vào một container dùng chung, và `OrbitFactory.create(root, { strictModuleBoundaries: true })` bật kiểm tra ranh giới lúc compile (`ModuleBoundaryError`) — xem [Module](/vi/guide/modules#ranh-gioi-module).
 
 ## DynamicModule
 

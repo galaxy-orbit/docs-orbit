@@ -107,19 +107,16 @@ Repository pattern:
 private userRepository: Repository<User>
 
 // After (Orbit)
-import { Inject } from '@galaxy-stack/orbit-core';
-import { DATA_SOURCE, BunDataSource, InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
 
-constructor(@Inject(DATA_SOURCE) private dataSource: BunDataSource) {
-  this.userRepository = dataSource.getRepository(User);
-}
+constructor(@InjectRepository(User) private userRepository: Repository<User>) {}
 
 async findAll() {
   return this.userRepository.findAll();
 }
 ```
 
-`DatabaseModule.forFeature([User], tableMap)` registers and exports a string provider token `REPOSITORY_User`, so `@Inject('REPOSITORY_User') repo: Repository<User>` works. `InjectRepository(entity)` itself only records metadata (`database:repository`) and does not wire the inject token — inject `DATA_SOURCE` and call `getRepository()` (or use `@Inject('REPOSITORY_User')`) as shown above.
+The Orbit `@InjectRepository(User)` is a **constructor parameter** decorator: it writes the `REPOSITORY_User` DI token that `DatabaseModule.forFeature([User], tableMap)` provides, so the NestJS constructor shape keeps working after import rewriting. Equivalent alternatives are `@Inject('REPOSITORY_User')` or injecting `DATA_SOURCE` and calling `dataSource.getRepository(User)`. Property-decorated `@InjectRepository` only records `REPOSITORY_METADATA` for reflection; use `@Inject(getRepositoryToken(Entity))` for manual property wiring.
 
 ### Authentication (Passport → @galaxy-stack/orbit-auth)
 
@@ -251,4 +248,4 @@ const app = await BunFactory.create(AppModule);
 - Nest CLI schematics (use `orbit generate` from the Bun-only Orbit CLI)
 - Nest DevTools (use `@galaxy-stack/orbit-devtools`)
 - `@nestjs/cqrs` sagas (Orbit CQRS has buses, event publisher and aggregate roots, no `@Saga()`)
-- Module encapsulation (`exports` is metadata; all providers share one container) and automatic API versioning (`VersioningManager` is standalone)
+- Module encapsulation is opt-in (`strictModuleBoundaries: true` validates imports/exports at bootstrap; the default keeps one shared container) and automatic API versioning (`VersioningManager` is standalone)

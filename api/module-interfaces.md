@@ -18,7 +18,7 @@ interface ModuleMetadata {
 }
 ```
 
-`imports` accepts module classes, `DynamicModule` objects, `forwardRef()` references, and lazy factories `() => Module`. `exports` accepts provider tokens or provider objects; in the current core, module encapsulation is not enforced (all providers are registered in one container) — see [Modules](/guide/modules).
+`imports` accepts module classes, `DynamicModule` objects, `forwardRef()` references, and lazy factories `() => Module`. Multiple dynamic modules built from the same class (e.g. `forRoot()` + `forFeature()`) each compile; static classes dedupe by metatype and the same `DynamicModule` object dedupes by identity. `exports` accepts provider tokens or provider objects; by default all providers are registered in one shared container, and `OrbitFactory.create(root, { strictModuleBoundaries: true })` enables compile-time boundary validation (`ModuleBoundaryError`) — see [Modules](/guide/modules#module-boundaries).
 
 ## DynamicModule
 

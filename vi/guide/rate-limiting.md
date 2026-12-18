@@ -124,7 +124,7 @@ export class AppModule {}
 `ThrottlerRedisStorage` (không phải `RedisThrottlerStorage`) nhận `{ host?, port?, password?, db?, keyPrefix?, url?, commandTimeoutMs? }`; nó tự kết nối lazy ở lệnh đầu tiên (gọi `await storage.connect()` tường minh vẫn được), gộp các kết nối đồng thời và có `ping()`. `ThrottlerMemoryStorage` là mặc định. Cả hai implement `ThrottlerStorage` (`increment(key, ttl)`, `get(key)`, `reset(key)`). Gọi `storage.disconnect()` (Redis) hoặc `storage.destroy()` (memory) khi tắt để xoá timer/socket.
 
 ::: info Test Redis live
-`ThrottlerRedisStorage` được unit test trên socket RESP giả **và** có khối test Redis thật trong `packages/throttler/src/storage/redis.storage.test.ts`. Khối live tự bỏ qua khi Redis không truy cập được (gate TCP PING nhanh); mặc định dùng `redis://127.0.0.1:6379/15` (db 15 dành riêng, không `FLUSHDB`), đổi bằng `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`. Ép bỏ qua bằng `ORBIT_TEST_REDIS=0`, ép bật cho server cần AUTH bằng `ORBIT_TEST_REDIS=1`.
+`ThrottlerRedisStorage` được unit test trên socket RESP giả **và** có khối test Redis thật trong `packages/throttler/src/storage/redis.storage.test.ts`. Khối live tự bỏ qua khi Redis không truy cập được (gate TCP PING nhanh); mặc định dùng `redis://127.0.0.1:6379/15` (db 15 dành riêng, không `FLUSHDB`), đổi bằng `ORBIT_TEST_REDIS_URL=redis://[:pass@]host:port/db`. Ép bỏ qua bằng `ORBIT_TEST_REDIS=0`, ép bật cho server cần AUTH bằng `ORBIT_TEST_REDIS=1`. Đã verify với Redis local: khối live chạy **23 test / 98 assertion** và pass (tổng 47 test / 240 assertion khi gộp với khối live của cache).
 
 ## Thuật toán cửa sổ trượt
 

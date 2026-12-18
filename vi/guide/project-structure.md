@@ -83,7 +83,7 @@ export class UsersModule {}
 ## Quy ước
 
 - **Một module cho mỗi tính năng** — giữ controller/provider liên quan cùng nhau.
-- **Module chia sẻ** — đánh dấu module xuyên suốt bằng `@Global()` hoặc `{ global: true }` để provider của nó được đăng ký toàn cục (`exports` là metadata; container hiện là phẳng).
+- **Module chia sẻ** — đánh dấu module xuyên suốt bằng `@Global()` hoặc `{ global: true }` để provider của nó được đăng ký toàn cục (`exports` là metadata; container dùng chung theo mặc định, còn `strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap).
 - **DTO** — dùng schema Zod / `createZodDto` (tùy chọn suy dẫn bằng `@galaxy-stack/orbit-mapped-types`) để xác thực đầu vào.
 - **Phân tách mối quan tâm** — controller xử lý HTTP, service giữ logic nghiệp vụ, repository/data-source xử lý lưu trữ.
 - **Pipeline** — đặt guard/pipe/interceptor/filter dùng chung trong `src/common/` và đăng ký toàn cục bằng provider `APP_*` (thu thập từ mọi module) hoặc `app.useGlobal*()`.

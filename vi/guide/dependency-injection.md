@@ -203,7 +203,7 @@ export class UserModule {}
 
 ## Ranh giới Module
 
-Ở core hiện tại, `ModuleScanner` đăng ký provider của mọi module vào **một container dùng chung** — không có đóng gói theo module, nên provider có thể được resolve chéo module dù không có `exports`. `exports` được giữ như metadata công khai (và dùng cho global module). Tuy vậy hãy liệt kê provider muốn chia sẻ trong `exports` để API tương thích NestJS:
+Mặc định `ModuleScanner` đăng ký provider của mọi module vào **một container dùng chung**, nên provider có thể resolve chéo module dù không có `exports`; một token resolve thành một instance dùng chung cho mọi module import. `exports` là metadata công khai (và nuôi global module, đồ thị devtools). Vẫn nên liệt kê provider muốn chia sẻ trong `exports`:
 
 ```typescript
 @Module({
@@ -212,5 +212,13 @@ export class UserModule {}
 })
 export class UserModule {}
 ```
+
+Để thực thi các ranh giới đó lúc compile, bật kiểm tra strict:
+
+```typescript
+const app = await OrbitFactory.create(AppModule, { strictModuleBoundaries: true });
+```
+
+Khi đó bootstrap ném `ModuleBoundaryError` (liệt kê mọi vi phạm) nếu provider/controller inject token không khai báo trong module của nó, không được import export (trực tiếp hoặc qua re-export), không do module toàn cục cung cấp, không phải token framework (`Container`, `REQUEST`, `APP_*`), và không phải phụ thuộc `@Optional()`. Container không đổi: chế độ mặc định vẫn phẳng và dùng chung. Xem [Ranh giới Module](/vi/guide/modules#ranh-gioi-module) cho đầy đủ quy tắc và dạng lỗi.
 
 Xem thêm [Module](/vi/guide/modules) và [Provider](/vi/guide/providers).

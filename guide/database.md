@@ -36,7 +36,8 @@ export class AppModule {}
 `DatabaseModule.forRoot(options)` accepts `{ type, url?, host?, port?, database?, username?, password?, ssl?, pool?, logging?, isGlobal? }`. `DatabaseModule.forRootAsync({ useFactory, inject?, imports?, isGlobal? })` is also available. The module provides `DATA_SOURCE` (a `BunDataSource`) and the `BunDataSource` alias.
 
 ::: info Test coverage
-Unit tests exercise the repository layer against in-memory SQLite (`bun:sqlite`). A live suite (`packages/database/src/datasource/datasource-live.test.ts`) runs real round-trips against PostgreSQL, MySQL, LibSQL and MongoDB when `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` are set (SQLite/LibSQL local files always run) and skips cleanly otherwise — see [@galaxy-stack/orbit-database](/packages/database#live-integration-tests).
+Unit tests exercise the repository layer against in-memory SQLite (`bun:sqlite`). A live suite (`packages/database/src/datasource/datasource-live.test.ts`) runs real round-trips against PostgreSQL (`pg`), MySQL (`mysql2`), LibSQL and MongoDB when `ORBIT_TEST_LIVE_DB=1` or `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` are set (SQLite/LibSQL local files always run) and skips cleanly otherwise. The live suite is verified against real local servers (33 tests, 298 assertions); see [@galaxy-stack/orbit-database](/packages/database#live-integration-tests).
+:::
 
 ## Defining Schema
 
@@ -111,6 +112,27 @@ export class UserRepository {
 ```
 
 `Repository<T>` exposes: `findAll()`, `findOne(id)`, `findBy(where)`, `create(entity)`, `update(id, entity)`, `delete(id)`, `count(where?)`. `DrizzleRepository<T>` (and `BaseRepository<T>`) is the default implementation. You can obtain a repository through `dataSource.getRepository(User)` after the table was registered with `forFeature`.
+
+### Injecting the repository with @InjectRepository
+
+`DatabaseModule.forFeature([User], tableMap)` provides the string token `REPOSITORY_User`, and `@InjectRepository(User)` is a constructor-parameter decorator that injects that token for you:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { User } from './user.entity';
+
+@Injectable()
+export class UserService {
+  constructor(@InjectRepository(User) private readonly users: Repository<User>) {}
+
+  findAll() { return this.users.findAll(); }
+  findOne(id: number) { return this.users.findOne(id); }
+  create(data: Partial<User>) { return this.users.create(data); }
+}
+```
+
+`@InjectRepository(Entity)` only wires constructor parameters; on a property it records `REPOSITORY_METADATA` for reflection and does not inject. For manual property wiring use `@Inject(getRepositoryToken(Entity))` (or `@Inject('REPOSITORY_User')`), or inject `DATA_SOURCE` and call `getRepository(User)`.
 
 ## Using in Services
 
@@ -216,6 +238,7 @@ export {
   PrimaryKey,
   PrimaryGeneratedColumn,
   InjectRepository,
+  getRepositoryToken,
   Transactional,
   BaseRepository,
   Repository,

@@ -83,6 +83,35 @@ export class UsersRepository {
 }
 ```
 
+### Inject repository trực tiếp
+
+`@InjectRepository(User)` nối **tham số constructor** với provider `REPOSITORY_User` do `DatabaseModule.forFeature([User], tableMap)` đăng ký, nên bạn không cần tự tra cứu qua `DATA_SOURCE`:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { User } from './user.entity';
+
+@Injectable()
+export class UsersService {
+  constructor(@InjectRepository(User) private readonly repo: Repository<User>) {}
+
+  findByEmail(email: string): Promise<User | null> {
+    return this.repo.findBy({ email }).then((rows) => rows[0] ?? null);
+  }
+
+  getById(id: number): Promise<User | null> {
+    return this.repo.findOne(id);
+  }
+
+  createUser(data: Partial<User>): Promise<User> {
+    return this.repo.create(data);
+  }
+}
+```
+
+`@InjectRepository(Entity)` ghi token DI `REPOSITORY_<EntityName>` cho tham số (đúng token mà `DatabaseModule.forFeature()` cung cấp). Nó chỉ nối **tham số constructor**: gắn lên property chỉ ghi `REPOSITORY_METADATA` để reflection và **không** inject gì. Muốn nối property thủ công, dùng `@Inject(getRepositoryToken(Entity))` (helper token được export từ `@galaxy-stack/orbit-database`).
+
 ## Sử dụng trong Service
 
 ```typescript
@@ -122,7 +151,7 @@ export class UsersRepository extends DrizzleRepository<User> {
 }
 ```
 
-`DatabaseModule.forFeature([User], tableMap)` đăng ký provider token chuỗi `REPOSITORY_User` và export nó, nên `@Inject('REPOSITORY_User') repo: Repository<User>` hoạt động. Riêng `@InjectRepository(User)` chỉ ghi metadata (`database:repository`) — nó không gắn token inject, nên cách an toàn nhất vẫn là inject `DATA_SOURCE` và gọi `getRepository(Entity)` (hoặc dùng `@Inject('REPOSITORY_User')`).
+`DatabaseModule.forFeature([User], tableMap)` đăng ký và export token chuỗi `REPOSITORY_User` (`getRepositoryToken(User)` trả về token này). Ba cách lấy repository tương đương nhau: inject vào constructor bằng `@InjectRepository(User)` (khuyến nghị — tự ghi token), viết `@Inject('REPOSITORY_User') repo: Repository<User>`, hoặc inject `DATA_SOURCE` rồi gọi `dataSource.getRepository(User)`.
 
 ## Transaction
 

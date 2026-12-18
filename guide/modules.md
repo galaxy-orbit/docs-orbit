@@ -125,6 +125,28 @@ export class DatabaseModule {
 }
 ```
 
+### Multiple dynamic modules from one class
+
+Every **dynamic module instance** is compiled independently, so a module class can expose several factories in the same `imports` array:
+
+```typescript
+@Module({
+  imports: [
+    DatabaseModule.forRoot({ type: 'sqlite', database: ':memory:' }),
+    DatabaseModule.forFeature([User], new Map([[User, users]])),
+  ],
+})
+export class AppModule {}
+```
+
+`forRoot()` and `forFeature()` both return a `DynamicModule` whose `module` is `DatabaseModule`; both are scanned, both contribute their providers/exports, and their providers do not overwrite each other. The rules:
+
+- **Dynamic modules dedupe by object identity.** Two distinct objects returned from `forRoot()` / `forFeature()` (or two `forFeature` calls for different entities) each compile. The *same* `DynamicModule` object referenced twice is compiled once.
+- **Static modules dedupe by class.** A class module imported through several paths (diamond imports) compiles once and shares its providers.
+- `getAllModules()` / devtools list every compiled module instance (one entry per distinct dynamic module plus one per static class).
+- Global `APP_GUARD` / `APP_PIPE` / `APP_INTERCEPTOR` / `APP_FILTER` providers are collected per compiled instance: two distinct dynamic instances contribute separately, a shared instance contributes once.
+- `configure()` middleware still runs once per module class even when several dynamic instances share it.
+
 ## Module Re-exporting
 
 Re-exporting an imported module is not supported by the scanner; export its providers instead:
@@ -152,8 +174,46 @@ export class UserModule {}
 
 `forwardRef()` is only handled by `ModuleScanner` in `imports`. For circular provider dependencies (constructors), the container does not support `forwardRef` — split the logic or use a factory/setter to break the cycle.
 
-## Global vs. Exports (Current Limitations)
+## Module Boundaries
 
-- Module encapsulation (exports-only visibility) is not enforced; every provider lives in one flat container.
-- `exports` entries that are modules are ignored (only provider tokens are meaningful).
+By default Orbit keeps a **single shared container**: `ModuleScanner` registers every module's providers in one container, so a provider can be resolved across modules even without `exports`. `exports` is retained as public metadata (used for global modules and devtools graphs), and a token still resolves to **one shared instance** across every module that injects it (the same shared-instance caveat as NestJS).
+
+You can opt into **compile-time boundary validation** without giving up that runtime model:
+
+```typescript
+import { OrbitFactory, ModuleBoundaryError } from '@galaxy-stack/orbit-core';
+
+// Fails fast at bootstrap if any provider/controller injects a token it cannot see
+const app = await OrbitFactory.create(AppModule, { strictModuleBoundaries: true });
+```
+
+With `strictModuleBoundaries: true` (`false` by default), the compiler validates every compiled module before registering anything. A provider, controller, or module class may inject a token only when it is:
+
+- **declared in the same module** (its own `providers` / `controllers`);
+- **exported by a module it imports** directly, or re-exported transitively through the import chain;
+- **provided by a global module** — `@Global()`, `@Module({ global: true })`, or a `DynamicModule` with `global: true`;
+- a **framework token**: `Container`, `REQUEST`, `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, or any module class.
+
+Optional dependencies (`@Optional()`) are exempt — they are allowed to resolve to `undefined`. When validation fails, bootstrap rejects with a **`ModuleBoundaryError`** that aggregates every violation instead of stopping at the first one:
+
+```typescript
+try {
+  await OrbitFactory.create(AppModule, { strictModuleBoundaries: true });
+} catch (error) {
+  if (error instanceof ModuleBoundaryError) {
+    for (const violation of error.violations) {
+      console.error(violation.module.name, violation.consumerKind, violation.consumer, '->', violation.dependency);
+      console.error(violation.message);
+    }
+  }
+}
+```
+
+Each violation carries `{ module, consumerKind: 'provider' | 'controller' | 'module', consumer, dependency, message }`; `error.message` already lists every offender and how to fix it (declare the provider locally, import a module that exports it, or mark its module `@Global()`). `ModuleBoundaryError`, `validateModuleBoundaries` and the `ModuleBoundaryViolation` type are exported from `@galaxy-stack/orbit-core`, and `new ModuleCompiler(container, scanner, { strictModuleBoundaries: true })` exposes the same validation to custom tooling.
+
+Design notes:
+
+- **Default stays flat.** Without the option, cross-module injection keeps working exactly as before — nothing breaks for existing apps or libraries that rely on shared providers without `exports`.
+- **Validation is a bootstrap check, not a runtime sandbox.** The container still resolves any registered token; strict mode catches unintended cross-module dependencies while the module graph is compiled.
+- `exports` entries that are **modules** are still ignored (only provider tokens are meaningful; re-export the providers instead).
 - Providers of a global module are registered app-wide, ahead of regular modules.

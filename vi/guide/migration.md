@@ -107,19 +107,16 @@ Mẫu Repository:
 private userRepository: Repository<User>
 
 // Sau (Orbit)
-import { Inject } from '@galaxy-stack/orbit-core';
-import { DATA_SOURCE, BunDataSource, InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
 
-constructor(@Inject(DATA_SOURCE) private dataSource: BunDataSource) {
-  this.userRepository = dataSource.getRepository(User);
-}
+constructor(@InjectRepository(User) private userRepository: Repository<User>) {}
 
 async findAll() {
   return this.userRepository.findAll();
 }
 ```
 
-`DatabaseModule.forFeature([User], tableMap)` đăng ký và export token chuỗi `REPOSITORY_User`, nên `@Inject('REPOSITORY_User') repo: Repository<User>` hoạt động. Bản thân `InjectRepository(entity)` chỉ ghi metadata (`database:repository`) và không gắn token inject — hãy inject `DATA_SOURCE` rồi gọi `getRepository()` (hoặc dùng `@Inject('REPOSITORY_User')`) như trên.
+`@InjectRepository(User)` của Orbit là decorator cho **tham số constructor**: nó ghi token DI `REPOSITORY_User` mà `DatabaseModule.forFeature([User], tableMap)` cung cấp, nên dạng constructor của NestJS vẫn chạy sau khi viết lại import. Các cách tương đương: `@Inject('REPOSITORY_User')` hoặc inject `DATA_SOURCE` rồi gọi `dataSource.getRepository(User)`. `@InjectRepository` gắn trên property chỉ ghi `REPOSITORY_METADATA` để reflection; dùng `@Inject(getRepositoryToken(Entity))` nếu cần nối property thủ công.
 
 ### Xác thực (Passport → @galaxy-stack/orbit-auth)
 
@@ -251,4 +248,4 @@ const app = await BunFactory.create(AppModule);
 - Nest CLI schematics (dùng `orbit generate` của Orbit CLI chỉ chạy Bun)
 - Nest DevTools (dùng `@galaxy-stack/orbit-devtools`)
 - Saga của `@nestjs/cqrs` (CQRS của Orbit có bus, event publisher, aggregate root nhưng chưa có `@Saga()`)
-- Đóng gói module (`exports` là metadata; mọi provider dùng chung một container) và versioning API tự động (`VersioningManager` độc lập)
+- Đóng gói module là tùy chọn (`strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap; mặc định vẫn một container dùng chung) và versioning API tự động (`VersioningManager` độc lập)

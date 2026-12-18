@@ -15,7 +15,7 @@ import { Module } from '@galaxy-stack/orbit-core';
   imports: [OtherModule],      // Modules to import (classes, DynamicModule, forwardRef, lazy factory)
   controllers: [MyController], // HTTP controllers
   providers: [MyService],      // Injectable providers (class, useClass, useValue, useFactory, useExisting)
-  exports: [MyService],        // Providers to share (metadata; see Modules for encapsulation limits)
+  exports: [MyService],        // Providers to share (metadata; enforced with strictModuleBoundaries)
   global: true,                // Optional: equivalent to @Global()
 })
 class MyModule {}

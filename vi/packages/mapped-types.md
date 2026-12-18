@@ -38,11 +38,26 @@ export class LoginDto extends PickType(CreateUserDto, ['email', 'password'] as c
 // Mọi thứ trừ password: OmitCreateUserDto
 export class PublicUserDto extends OmitType(CreateUserDto, ['password'] as const) {}
 
-// Gộp hai DTO: IntersectionUserWithRoleDto
-export class UserWithRoleDto extends IntersectionType([CreateUserDto, RoleDto]) {}
+// Gộp DTO (dạng variadic của NestJS 11): IntersectionUserWithRoleDto
+export class UserWithRoleDto extends IntersectionType(CreateUserDto, RoleDto) {}
+
+// Dạng mảng cũ vẫn được hỗ trợ:
+export class LegacyUserWithRoleDto extends IntersectionType([CreateUserDto, RoleDto]) {}
 ```
 
 Mỗi helper trả về một lớp thật (`Type`) dùng được với `@Body()`, `ValidationPipe`, `ZodValidationPipe`, sinh schema Swagger và decorator biến đổi.
+
+`IntersectionType` nhận **cả hai** dạng: variadic của NestJS 11 và dạng mảng gốc của Orbit; object tùy chọn ở cuối được tự nhận diện trong cả hai dạng:
+
+```typescript
+IntersectionType(UserDto, RoleDto)                              // variadic
+IntersectionType(UserDto, RoleDto, AuditDto)                    // ba class
+IntersectionType(UserDto, RoleDto, { inheritInitializers: false }) // variadic + tùy chọn
+IntersectionType([UserDto, RoleDto])                            // dạng mảng cũ
+IntersectionType([UserDto, RoleDto], { decorator: ApiProperty })   // dạng mảng + tùy chọn
+```
+
+Gọi không có class nào, hoặc truyền đối số không phải class, sẽ ném `TypeError`.
 
 ### Tùy chọn
 
@@ -74,6 +89,7 @@ PartialType<T>(classRef: Type<T>, options?: PartialTypeOptions): MappedType<Part
 PickType<T, K extends keyof T>(classRef: Type<T>, keys: readonly K[], options?: PickTypeOptions): MappedType<Pick<T, K>>
 OmitType<T, K extends keyof T>(classRef: Type<T>, keys: readonly K[], options?: OmitTypeOptions): MappedType<Omit<T, K>>
 IntersectionType<T extends readonly Type[]>(classRefs: T, options?: IntersectionTypeOptions): MappedType<IntersectClasses<T>>
+IntersectionType<T extends Type[]>(...classRefs: [...T, IntersectionTypeOptions?]): MappedType<IntersectClasses<T>>
 ```
 
 Helper:
@@ -88,7 +104,7 @@ Helper:
 
 ## Chuyển từ NestJS
 
-Thay `@nestjs/mapped-types` bằng `@galaxy-stack/orbit-mapped-types`. Không có tích hợp `class-validator`: xác thực làm bằng Zod qua `orbit-validation` / `orbit-common`, nên decorator mặc định sao chép metadata Orbit thay vì decorator xác thực. Truyền `decorator` để áp dụng decorator thuộc tính riêng.
+Thay `@nestjs/mapped-types` bằng `@galaxy-stack/orbit-mapped-types`. Chữ ký variadic `IntersectionType(A, B)` khớp `@nestjs/mapped-types` v11, và dạng mảng cũ `IntersectionType([A, B])` vẫn hoạt động. Không có tích hợp `class-validator`: xác thực làm bằng Zod qua `orbit-validation` / `orbit-common`, nên decorator mặc định sao chép metadata Orbit thay vì decorator xác thực. Truyền `decorator` để áp dụng decorator thuộc tính riêng.
 
 ## Xuất khẩu
 

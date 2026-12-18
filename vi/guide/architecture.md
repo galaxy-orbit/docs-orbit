@@ -29,19 +29,19 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 
 | Package | Phiên bản | Vai trò |
 |---|---|---|
-| `@galaxy-stack/orbit-core` | 0.3.1 | Factory ứng dụng (`OrbitFactory`/`BunFactory`), container DI, module compiler, router, execution pipeline, decorator HTTP, tiện ích resilience/cluster |
-| `@galaxy-stack/orbit-common` | 0.2.0 | Decorator dùng chung, ngoại lệ, pipe, hợp đồng thực thi, helper secure header (core re-export) |
+| `@galaxy-stack/orbit-core` | 0.3.2 | Factory ứng dụng (`OrbitFactory`/`BunFactory`), container DI, module compiler, router, execution pipeline, decorator HTTP, tiện ích resilience/cluster |
+| `@galaxy-stack/orbit-common` | 0.2.1 | Decorator dùng chung, ngoại lệ, pipe, hợp đồng thực thi, helper secure header (core re-export) |
 | `@galaxy-stack/orbit-config` | 0.1.11 | `ConfigModule`/`ConfigService`, nạp .env, profile, namespace, xác thực Zod |
 | `@galaxy-stack/orbit-validation` | 0.1.12 | Pipe xác thực Zod và decorator transform |
 | `@galaxy-stack/orbit-platform-bun` | 0.1.12 | `BunAdapter` — adapter `Bun.serve` mức thấp |
-| `@galaxy-stack/orbit-mapped-types` | 0.1.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` với kế thừa metadata/initializer |
-| `@galaxy-stack/orbit-cqrs` | 0.1.0 | Command/Query/Event bus, `EventPublisher`, `AggregateRoot` (async/await, không RxJS) |
+| `@galaxy-stack/orbit-mapped-types` | 0.2.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` (dạng variadic + mảng) với kế thừa metadata/initializer |
+| `@galaxy-stack/orbit-cqrs` | 0.2.0 | Command/Query/Event bus, `EventPublisher`, `AggregateRoot` (async/await, không RxJS) |
 
 ### Dữ liệu & nhắn tin
 
 | Package | Phiên bản | Vai trò |
 |---|---|---|
-| `@galaxy-stack/orbit-database` | 0.1.12 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, entity Drizzle, transaction |
+| `@galaxy-stack/orbit-database` | 0.1.13 | `DatabaseModule`, `BunDataSource`, `Repository`/`DrizzleRepository`, entity Drizzle, transaction |
 | `@galaxy-stack/orbit-cache` | 0.1.12 | Cache bộ nhớ/Redis, `CacheInterceptor`, decorator kiểu `@Cacheable` |
 | `@galaxy-stack/orbit-event-bus` | 0.7.2 | Event bus trong tiến trình (`EventBusModule`, `@OnEvent`) |
 | `@galaxy-stack/orbit-queue` | 0.9.2 | Job queue (driver bộ nhớ/Redis) |
@@ -96,7 +96,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 | `@galaxy-stack/orbit-docs` (riêng tư) | 0.1.0 | API playground và SDK TypeScript generator |
 | `@galaxy-stack/orbit-devtools` | 0.9.2 | `DevtoolsDashboard` + format lỗi/lỗi có kiểu |
 | `@galaxy-stack/orbit-runtime` | 0.1.11 | Tối ưu runtime Bun |
-| `@galaxy-stack/orbit-compression` | 0.1.0 | Middleware nén phản hồi HTTP (br/gzip/deflate qua `node:zlib`, thương lượng `Accept-Encoding`) |
+| `@galaxy-stack/orbit-compression` | 0.2.0 | Middleware nén phản hồi HTTP (br/gzip/deflate qua `node:zlib`, thương lượng `Accept-Encoding`) |
 | `@galaxy-stack/orbit-testing` | 0.1.10 | `Test`, helper E2E, snapshot, contract, load test |
 | `orbit-vscode` (riêng tư) | 0.1.0 | Snippet, autocomplete, chẩn đoán cho VS Code |
 
@@ -104,8 +104,8 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 
 | Package | Phiên bản | Ghi chú |
 |---|---|---|
-| `@galaxy-stack/orbit-cli` | 0.1.17 | CLI chỉ chạy Bun; xem [Orbit CLI](/vi/ecosystem/cli) |
-| `@galaxy-stack/orbit-mcp` | 0.4.3 | MCP server stdio + skill; xem [MCP](/vi/packages/mcp) |
+| `@galaxy-stack/orbit-cli` | 0.1.18 | CLI chỉ chạy Bun; xem [Orbit CLI](/vi/ecosystem/cli) |
+| `@galaxy-stack/orbit-mcp` | 0.4.4 | MCP server stdio + skill; xem [MCP](/vi/packages/mcp) |
 
 ## Phát hành & xuất bản
 
@@ -119,7 +119,7 @@ Một bản phát hành bắt đầu trong monorepo và kết thúc ở reposito
 Lưu ý:
 
 - **Monorepo không có publish workflow.** `galaxy-orbit/packages` là repo riêng tư nên OIDC trusted publishing không thể xác thực từ đó; workflow duy nhất là `ci.yml` (typecheck, build, unit test + coverage, e2e). `publish.yml` nằm ở từng repository riêng.
-- **Tên package hoàn toàn mới** chưa có đăng ký trusted publisher cho tới khi package tồn tại trên npm: `publish.yml` của repo riêng phát hiện `npm view <pkg> version` thất bại và bỏ qua bước publish kèm cảnh báo. Hãy bootstrap bản đầu một lần thủ công (tạo repo riêng và publish bằng thông tin đăng nhập npm, hoặc `npm stage publish` + maintainer duyệt), sau đó đăng ký repo/workflow làm trusted publisher trên npmjs.com. `orbit-compression`, `orbit-cqrs` và `orbit-mapped-types` đã được bootstrap theo cách này ở **0.1.0** (đã có trên npm); chúng sẽ tự publish qua OIDC sau khi đăng ký trusted publisher, còn các bản sau của mọi package cũ đã dùng luồng OIDC ở trên.
+- **Tên package hoàn toàn mới** bắt đầu bằng một lần bootstrap thủ công: npm chưa có đăng ký trusted publisher cho package chưa tồn tại, nên bản đầu được publish thủ công (hoặc `npm stage publish` + maintainer duyệt), sau đó repo/workflow được đăng ký làm trusted publisher trên npmjs.com. `publish.yml` của repo riêng phát hiện package chưa có trên npm (`npm view <pkg> version` thất bại), bỏ qua bước publish kèm cảnh báo và trở lại publish qua OIDC khi package đã tồn tại. `orbit-compression`, `orbit-cqrs` và `orbit-mapped-types` đã hoàn tất bootstrap này (0.1.0 thủ công, **0.1.1 do CI publish** qua OIDC + provenance), nên mọi bản sau của các package đó dùng cùng luồng OIDC như các package cũ.
 - **`orbit-cli` và `orbit-mcp`** là repository riêng với `publish.yml` theo changeset (cũng OIDC trusted publishing); chúng chạy `bunx changeset version`, commit bump trở lại `main`, rồi xuất bản — `orbit-mcp` còn build lại bundle `.mcpb` trước khi xuất bản.
 - **Trang tài liệu này** (`galaxy-orbit/docs-orbit`) tự động deploy lên Vercel mỗi khi push `main`; xem [Deploy docs lên Vercel](/vi/deploy-to-vercel).
 
@@ -137,7 +137,7 @@ Lưu ý:
 
 Phần lớn được ghi trong ROADMAP của repo packages (`packages/ROADMAP.md`, mục "Known limitations"); số còn lại là lựa chọn thiết kế đã ghi rõ, không phải lỗi tài liệu:
 
-- **Chưa có đóng gói module sâu** — provider của mọi module nằm chung một container phẳng, nên provider nào cũng resolvable từ mọi nơi; `imports`/`exports` là metadata (dùng cho global module và đồ thị devtools). Re-export cả module trong `exports` chưa được hỗ trợ.
+- **Ranh giới module là kiểm tra tùy chọn, không phải viết lại container** — mặc định provider của mọi module vẫn nằm trong một container dùng chung (một instance mỗi token, chia sẻ giữa các module như lưu ý shared-instance của NestJS), nên provider nào cũng resolvable từ mọi nơi. Truyền `OrbitFactory.create(AppModule, { strictModuleBoundaries: true })` để bootstrap fail với `ModuleBoundaryError` khi provider/controller inject token không khai báo cục bộ, không được import export, không do module toàn cục cung cấp, không phải token framework, và không phải `@Optional()`. Re-export cả module trong `exports` vẫn chưa được hỗ trợ. Xem [Ranh giới Module](/vi/guide/modules#ranh-gioi-module).
 - **Versioning API độc lập** — `VersioningManager`, `versioningManager`, `@Version()`, `VERSION_NEUTRAL` và `VERSION_METADATA` có sẵn, nhưng chưa có `app.enableVersioning()` và router chưa tự tách/khớp version. Hãy nối trong middleware/guard nếu cần.
 - **Chưa có CQRS saga** — `@galaxy-stack/orbit-cqrs` có bus, event publisher, aggregate root nhưng chưa có `@Saga()`; hãy ghép event handler hoặc dùng package queue.
 - **Nén HTTP là tùy chọn và nén toàn bộ body** — core không bật mặc định; hãy thêm `createCompressionMiddleware()` từ `@galaxy-stack/orbit-compression` bằng `app.use()` (br/gzip/deflate, threshold, Vary). Middleware đệm phản hồi trước khi nén nên không có nén streaming cho phản hồi rất lớn (dùng `CompressionStream` trong middleware tùy chỉnh); xem [Nén](/vi/packages/compression).
@@ -146,7 +146,7 @@ Phần lớn được ghi trong ROADMAP của repo packages (`packages/ROADMAP.m
 - **Guard và interceptor GraphQL chạy trong `GraphQLHandler`** (từ `orbit-graphql` 0.1.17, cần `orbit-core >= 0.3.1` cho global enhancer khai báo bằng `app.useGlobal*()` và resolver request-scoped) — `APP_GUARD`/`APP_INTERCEPTOR`, `app.useGlobal*()`, `guards`/`interceptors` cấp module, `@UseGuards()`/`@UseInterceptors()` trên resolver và decorator tham số Orbit áp dụng cho query, mutation, `@ResolveField` và subscription. Lỗi GraphQL vẫn trả HTTP 200 kèm mảng `errors`; xem [Guard và interceptor GraphQL](/vi/guide/graphql#guard-va-interceptor).
 - **Throttler không có các tùy chọn NestJS mở rộng** — đã hỗ trợ nhiều tier có tên (`throttlers: [...]`), `keyGenerator` cho `@Throttle`, `getTracker`/`skipIf`/`ignoreUserAgents` theo tier, `@SkipThrottle({ tier: true })` và `limit`/`ttl` dạng hàm; chưa có `blockDuration`, IPv6 subnet prefix và dạng mảng ở cấp module. Xem [Giới hạn tốc độ](/vi/guide/rate-limiting#nhieu-muc-gioi-han).
 - **Key tĩnh của cache được scope theo URL** — `@CacheKey('product')` trên `GET /products/:id` lưu dưới `product:GET:/products/1` (method + path + query); hàm key dùng nguyên văn. Context không có Web `Request` trong `getArgs()` giữ hậu tố hash args cũ. Khi nâng cấp từ bản cache cũ, các entry ghi dưới dạng hash cũ (`base:<hash>`) sẽ không được tra theo URL-scoped đọc tới — hãy xoá hoặc invalidate một lần sau khi nâng cấp. Xem [Bộ nhớ đệm](/vi/guide/caching) để biết chi tiết.
-- **Test live là opt-in và tự bỏ qua khi thiếu service** — bộ mặc định chạy SQLite trong bộ nhớ và socket RESP giả; khối live Redis cache/throttler chạy khi có Redis local tại `redis://127.0.0.1:6379/15` (tự bỏ qua nếu không có, đổi bằng `ORBIT_TEST_REDIS_URL` / `ORBIT_TEST_REDIS=0|1`), còn test live Postgres/MySQL/MongoDB/LibSQL được gate bằng `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (xem [Database](/vi/packages/database)).
+- **Test live là opt-in và tự bỏ qua khi thiếu service** — bộ mặc định giữ hermetic (SQLite trong bộ nhớ và socket RESP giả). Các bộ live đã có và đã verify với server thật: khối Redis cache/throttler chạy khi có Redis local tại `redis://127.0.0.1:6379/15` (tự bỏ qua nếu không có, đổi bằng `ORBIT_TEST_REDIS_URL` / `ORBIT_TEST_REDIS=0|1`), còn bộ database live chạy PostgreSQL, MySQL, LibSQL và MongoDB khi đặt `ORBIT_TEST_LIVE_DB=1` hoặc `ORBIT_TEST_PG_URL` / `ORBIT_TEST_MYSQL_URL` / `ORBIT_TEST_MONGO_URL` (xem [Database](/vi/packages/database#test-tich-hop-live)).
 
 ## Đọc tiếp
 

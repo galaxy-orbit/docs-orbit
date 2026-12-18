@@ -73,7 +73,7 @@ HTTP Request ──▶ CORS ─▶ NestModule middleware ─▶ app.use() middle
               Exception filters (global → controller → method, @Catch matching)
 ```
 
-Modules are compiled into a single DI container (no module encapsulation yet); controllers are discovered from every module and registered on the router. See [Architecture & Status](/guide/architecture) for details and current limitations.
+Modules are compiled into a single shared DI container by default; controllers are discovered from every module and registered on the router. Pass `strictModuleBoundaries: true` to `OrbitFactory.create()` to validate imports/exports boundaries at bootstrap (see [Module boundaries](/guide/modules#module-boundaries)). See [Architecture & Status](/guide/architecture) for details and current limitations.
 
 ## Comparison with NestJS
 
@@ -81,7 +81,7 @@ Modules are compiled into a single DI container (no module encapsulation yet); c
 |---------|-------|--------|
 | Runtime | Bun (native) | Node.js |
 | HTTP Server | `Bun.serve()` | Express/Fastify |
-| Module System | ✅ (flat container; no encapsulation yet) | ✅ (encapsulated) |
+| Module System | ✅ (shared container; opt-in `strictModuleBoundaries` validation) | ✅ (encapsulated) |
 | Dependency Injection | ✅ + scope bubbling | ✅ |
 | Decorators | ✅ | ✅ |
 | Guards/Pipes/Interceptors/Filters | ✅ Promise-based | ✅ RxJS-based |

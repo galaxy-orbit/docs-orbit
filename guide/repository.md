@@ -83,6 +83,35 @@ export class UsersRepository {
 }
 ```
 
+### Injecting a repository directly
+
+`@InjectRepository(User)` wires a **constructor parameter** to the `REPOSITORY_User` provider registered by `DatabaseModule.forFeature([User], tableMap)`, so you can skip the manual `DATA_SOURCE` lookup:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { InjectRepository, Repository } from '@galaxy-stack/orbit-database';
+import { User } from './user.entity';
+
+@Injectable()
+export class UsersService {
+  constructor(@InjectRepository(User) private readonly repo: Repository<User>) {}
+
+  findByEmail(email: string): Promise<User | null> {
+    return this.repo.findBy({ email }).then((rows) => rows[0] ?? null);
+  }
+
+  getById(id: number): Promise<User | null> {
+    return this.repo.findOne(id);
+  }
+
+  createUser(data: Partial<User>): Promise<User> {
+    return this.repo.create(data);
+  }
+}
+```
+
+`@InjectRepository(Entity)` writes the DI token `REPOSITORY_<EntityName>` for the parameter (the same token `DatabaseModule.forFeature()` provides). It only wires **constructor parameters**: putting it on a property records `REPOSITORY_METADATA` for reflection only and does **not** inject anything. For manual property wiring use `@Inject(getRepositoryToken(Entity))` (the token helper is exported from `@galaxy-stack/orbit-database`).
+
 ## Using in Services
 
 ```typescript
@@ -122,7 +151,7 @@ export class UsersRepository extends DrizzleRepository<User> {
 }
 ```
 
-`DatabaseModule.forFeature([User], tableMap)` also registers and exports the string provider token `REPOSITORY_User`, so `@Inject('REPOSITORY_User') repo: Repository<User>` works. `@InjectRepository(User)` only records metadata (`database:repository`) and does not bind an injection token, so the safest ways are injecting `DATA_SOURCE` and calling `getRepository(Entity)` (or using `@Inject('REPOSITORY_User')`).
+`DatabaseModule.forFeature([User], tableMap)` registers and exports the string provider token `REPOSITORY_User` (`getRepositoryToken(User)` returns it). Three ways to get the repository are equivalent: constructor-inject it with `@InjectRepository(User)` (recommended — writes the token for you), write `@Inject('REPOSITORY_User') repo: Repository<User>`, or inject `DATA_SOURCE` and call `dataSource.getRepository(User)`.
 
 ## Transactions
 

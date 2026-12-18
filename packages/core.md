@@ -49,7 +49,7 @@ await app.listen(3000);
 
 `OrbitFactory.create(rootModule, options?)` compiles the module graph, resolves controllers, builds routes, collects `APP_*` enhancers and returns an `OrbitApplication`.
 
-`OrbitApplicationOptions`: `{ port?, hostname?, logger?: boolean | Console, cors?: boolean | CorsOptions, security?: boolean | SecureHeaderOptions, render?: RenderHook }`.
+`OrbitApplicationOptions`: `{ port?, hostname?, logger?: boolean | Console, cors?: boolean | CorsOptions, security?: boolean | SecureHeaderOptions, render?: RenderHook, strictModuleBoundaries?: boolean }`. `strictModuleBoundaries: true` validates module encapsulation at compile time: a provider/controller may only inject tokens declared locally, exported by its imports, provided by a global module, framework tokens (`Container`, `REQUEST`, `APP_*`), or `@Optional()` dependencies — otherwise `create()` rejects with `ModuleBoundaryError` listing every violation (default `false`: shared flat container).
 
 | Member | Description |
 |---|---|
@@ -80,7 +80,7 @@ There is **no** `app.getService()`, `app.getUrl()`, `app.enableVersioning()` or 
   imports: [],      // Module classes, DynamicModule, forwardRef(), or lazy () => Module
   controllers: [],  // HTTP controllers
   providers: [],    // Injectable services / providers
-  exports: [],      // Shared providers (metadata; container is flat)
+  exports: [],      // Shared providers (metadata; enforced with strictModuleBoundaries: true)
   global: true,     // Register providers globally (same as @Global())
 })
 export class AppModule {}
@@ -107,7 +107,7 @@ Core exports route, parameter, injectable, module, pipeline, versioning and tran
 - Request scope: `runWithRequestScope(fn)`, `setRequestValue(token, value)`, `getRequestValue(token)`, `isInRequestScope()`, `getRequestStore()`, `getEffectiveScope(token)` (computed `Scope.REQUEST`/`DEFAULT`/`TRANSIENT`, or `undefined`)
 - `providersMap` — registered providers (`Map<InjectionToken, InstanceWrapper>`)
 
-Resolution rules: constructor injection via `design:paramtypes` + `@Inject` overrides, scopes `DEFAULT`/`REQUEST`/`TRANSIENT` with scope bubbling (a `DEFAULT` provider that injects the `REQUEST` token or depends on a `REQUEST` provider becomes request-scoped), `useExisting` aliases inherit the target's effective scope, async factory providers, and `Circular dependency detected` errors. `OrbitFactory.create` also registers the `OrbitApplication` instance in the container (`container.resolve(OrbitApplication)` / `container.has(OrbitApplication)`), so non-HTTP handlers such as GraphQL can read imperative `app.useGlobalGuards()`/`useGlobalInterceptors()` registrations. Module encapsulation is not enforced — all modules share one container; `exports` is metadata only. `forwardRef()` is supported for module `imports` only.
+Resolution rules: constructor injection via `design:paramtypes` + `@Inject` overrides, scopes `DEFAULT`/`REQUEST`/`TRANSIENT` with scope bubbling (a `DEFAULT` provider that injects the `REQUEST` token or depends on a `REQUEST` provider becomes request-scoped), `useExisting` aliases inherit the target's effective scope, async factory providers, and `Circular dependency detected` errors. `OrbitFactory.create` also registers the `OrbitApplication` instance in the container (`container.resolve(OrbitApplication)` / `container.has(OrbitApplication)`), so non-HTTP handlers such as GraphQL can read imperative `app.useGlobalGuards()`/`useGlobalInterceptors()` registrations. Module boundaries are **opt-in**: the default is one shared container (one instance per token, shared across modules), `exports` is metadata, and `strictModuleBoundaries: true` adds compile-time validation (`ModuleBoundaryError`). Dynamic modules dedupe by object identity, static modules by class. `forwardRef()` is supported for module `imports` only.
 
 ## Pipeline Order
 
@@ -140,7 +140,7 @@ Inside interceptor/pipes/guards, contracts are Promise-based: `OrbitInterceptor`
 export { OrbitFactory, BunFactory, GalaxyFactory, OrbitApplication, RequestHandler, RouteExplorer, RouteDefinition, OrbitResponse };
 
 // Core classes
-export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry };
+export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry, ModuleBoundaryError, validateModuleBoundaries };
 export { CircuitBreaker, CircuitBreakerRegistry, circuitBreakerRegistry, CircuitOpenError, CircuitTimeoutError };
 export { ClusterManager, GracefulShutdownManager };
 export { VersioningManager, versioningManager };

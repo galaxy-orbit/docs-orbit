@@ -73,7 +73,7 @@ HTTP Request ──▶ CORS ─▶ NestModule middleware ─▶ app.use() middle
               Exception filters (global → controller → method, khớp @Catch)
 ```
 
-Module được compile vào một container DI duy nhất (chưa có đóng gói module); controller được khám phá từ mọi module và đăng ký vào router. Xem [Kiến trúc & Trạng thái](/vi/guide/architecture) để biết chi tiết và giới hạn hiện tại.
+Module được compile vào một container DI dùng chung theo mặc định; controller được khám phá từ mọi module và đăng ký vào router. Truyền `strictModuleBoundaries: true` cho `OrbitFactory.create()` để kiểm tra ranh giới imports/exports lúc bootstrap (xem [Ranh giới Module](/vi/guide/modules#ranh-gioi-module)). Xem [Kiến trúc & Trạng thái](/vi/guide/architecture) để biết chi tiết và giới hạn hiện tại.
 
 ## So sánh với NestJS
 
@@ -81,7 +81,7 @@ Module được compile vào một container DI duy nhất (chưa có đóng gó
 |---------|-------|--------|
 | Runtime | Bun (gốc) | Node.js |
 | Máy chủ HTTP | `Bun.serve()` | Express/Fastify |
-| Hệ thống module | ✅ (container phẳng; chưa đóng gói) | ✅ (có đóng gói) |
+| Hệ thống module | ✅ (container dùng chung; kiểm tra `strictModuleBoundaries` tùy chọn) | ✅ (có đóng gói) |
 | Tiêm phụ thuộc | ✅ + bong bóng phạm vi | ✅ |
 | Decorator | ✅ | ✅ |
 | Guard/Pipe/Interceptor/Filter | ✅ dựa trên Promise | ✅ dựa trên RxJS |
