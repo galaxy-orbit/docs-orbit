@@ -279,4 +279,4 @@ const app = await BunFactory.create(AppModule);
 ### Not Supported
 - Nest CLI schematics (use `orbit generate` from the Bun-only Orbit CLI)
 - Nest DevTools (use `@galaxy-stack/orbit-devtools`)
-- Module encapsulation is opt-in (`strictModuleBoundaries: true` validates imports/exports at bootstrap; the default keeps one shared container) and automatic API versioning (`VersioningManager` is standalone)
+- Module encapsulation is opt-in (`strictModuleBoundaries: true` validates imports/exports at bootstrap; the default keeps one shared container). API versioning is supported (`app.enableVersioning()` + `@Controller({ version })`/`@Version()`, NestJS semantics); only `setGlobalPrefix()` and host-based route filtering are absent — see [API Versioning](/guide/versioning#nestjs-differences)

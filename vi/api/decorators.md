@@ -290,7 +290,7 @@ class MyService implements OnModuleInit, OnApplicationBootstrap, OnApplicationSh
 
 ### @Version
 
-Ghi `VERSION_METADATA` lên controller hoặc handler cho `VersioningManager` (độc lập — router chưa tự thực thi phiên bản; xem [Phiên bản API](/vi/guide/versioning)).
+Khai báo phiên bản API mà controller hoặc handler phục vụ. Ghi `VERSION_METADATA` lên handler (`@Version` cấp method ghi đè controller) hoặc class; router áp dụng khi gọi `app.enableVersioning()`. Xem [Phiên bản API](/vi/guide/versioning).
 
 ```typescript
 @Controller('users')

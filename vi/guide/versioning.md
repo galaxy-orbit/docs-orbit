@@ -1,70 +1,17 @@
 # Phiên bản API
 
-Orbit cung cấp `VersioningManager`, `@Version()` và `VERSION_NEUTRAL` để đánh dấu phiên bản API.
+Orbit triển khai **API versioning tương thích NestJS** cho route HTTP: bật trên ứng dụng bằng `app.enableVersioning()`, rồi khai báo phiên bản trên controller (`@Controller({ version })` / `@Version()` cấp class) hoặc từng handler (`@Version()`). Router tự đăng ký và khớp route theo phiên bản — hỗ trợ chiến lược URI, header, media type và custom.
 
 ::: info Phiên bản package và phiên bản API
 Trang này nói về **phiên bản API** cho các route HTTP của bạn. Số phiên bản của chính các package Orbit (vd. `@galaxy-stack/orbit-core 0.3.2`) theo luồng phát hành changeset mô tả ở [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) — mỗi package được version trong monorepo và xuất bản từ repository riêng `galaxy-orbit/orbit-<name>`.
 :::
 
-## Cách hoạt động hiện tại
+## Bắt đầu nhanh
 
-`VersioningManager` và singleton `versioningManager` được export từ `@galaxy-stack/orbit-core`. `OrbitApplication` hiện **không** có `app.enableVersioning()` và router chưa tự tách phiên bản từ URL/header — bạn cấu hình manager và áp dụng trong middleware hoặc guard của mình:
-
-```typescript
-import { VersioningManager, VersioningType } from '@galaxy-stack/orbit-core';
-
-const versioning = new VersioningManager();
-
-versioning.configure({
-  type: VersioningType.URI,
-  prefix: 'v',        // /v1/users, /v2/users
-  defaultVersion: '1',
-});
-```
-
-## Các loại phiên bản
-
-`VersioningType` là object hằng: `URI: 'uri'`, `HEADER: 'header'`, `MEDIA_TYPE: 'media'`, `CUSTOM: 'custom'`. Chuỗi literal (`'uri'`, `'header'`, `'media'`) cũng được chấp nhận.
+Bật versioning ngay sau khi tạo app và trước `listen()`. Lời gọi trả về chính app (chainable); không truyền tham số sẽ bật **URI versioning** với prefix mặc định `v` (mặc định của NestJS):
 
 ```typescript
-// URI: /v1/users, /v2/users
-versioning.configure({ type: VersioningType.URI, prefix: 'v' });
-
-// Header: X-API-Version: 1
-versioning.configure({ type: VersioningType.HEADER, header: 'X-API-Version' });
-
-// Media type: Accept: application/json; version=2
-versioning.configure({ type: VersioningType.MEDIA_TYPE, key: 'version' });
-```
-
-`VersioningManager` có `configure(options)`, `extractVersion(request)`, `stripVersionFromUri(request)`, `stripVersionFromPath(pathname)`, `matchVersion(requestVersion, handlerVersion)`, `buildVersionedPath(basePath, version)` và `getOptions()`.
-
-```typescript
-import type { MiddlewareFunction } from '@galaxy-stack/orbit-core';
-
-const versionMiddleware: MiddlewareFunction = async (request, next) => {
-  const version = versioning.extractVersion(request);
-  const { path } = versioning.stripVersionFromUri(request);
-  // Kiểm tra VERSION_METADATA trên handler / thực thi phiên bản tại đây.
-  void version; void path;
-  return next();
-};
-```
-
-Gắn middleware vào ứng dụng:
-
-```typescript
-const app = await BunFactory.create(AppModule);
-app.use(versionMiddleware);
-await app.listen(3000);
-```
-
-## Phiên bản Controller
-
-`@Version(...versions)` lưu metadata `VERSION_METADATA` trên lớp/phương thức:
-
-```typescript
-import { Controller, Get, Version } from '@galaxy-stack/orbit-core';
+import { OrbitFactory, Controller, Get, Version } from '@galaxy-stack/orbit-core';
 
 @Controller('users')
 @Version('1')
@@ -83,9 +30,86 @@ export class UsersV2Controller {
     return { version: 2, data: { users: [], meta: {} } };
   }
 }
+
+const app = await OrbitFactory.create(AppModule);
+app.enableVersioning(); // URI versioning, prefix "v": /v1/users, /v2/users
+await app.listen(3000);
 ```
 
+`enableVersioning(options?)` trả về instance ứng dụng nên có thể chain:
+
+```typescript
+await (await OrbitFactory.create(AppModule))
+  .enableVersioning({ type: VersioningType.HEADER, header: 'X-API-Version' })
+  .listen(3000);
+```
+
+Xem cấu hình đang chạy bằng `app.getVersioningManager()` (`VersioningManager` hoặc `null`) và `app.getVersioningOptions()` (options đã áp mặc định, hoặc `null`).
+
+## Các loại phiên bản
+
+`VersioningType` là object hằng: `URI: 'uri'`, `HEADER: 'header'`, `MEDIA_TYPE: 'media'`, `CUSTOM: 'custom'`. Chuỗi literal (`'uri'`, `'header'`, `'media'`, `'custom'`) cũng được chấp nhận.
+
+```typescript
+import { VersioningType } from '@galaxy-stack/orbit-core';
+
+// URI: /v1/users, /v2/users (mặc định)
+app.enableVersioning({ type: VersioningType.URI, prefix: 'v' });
+
+// Header: X-API-Version: 1 (không phân biệt hoa thường nhờ Headers API)
+app.enableVersioning({ type: VersioningType.HEADER, header: 'X-API-Version' });
+
+// Media type: Accept: application/json; version=2
+app.enableVersioning({ type: VersioningType.MEDIA_TYPE, key: 'version' });
+
+// Extractor tùy chỉnh: trả chuỗi/mảng phiên bản (hoặc null/undefined nếu không có)
+app.enableVersioning({
+  type: VersioningType.CUSTOM,
+  extractor: (request) => request.headers.get('X-Version') ?? undefined,
+});
+```
+
+| Tùy chọn | Kiểu | Mặc định | Ghi chú |
+|---|---|---|---|
+| `type` | `'uri' \| 'header' \| 'media' \| 'custom'` | `'uri'` | Chiến lược tách và khớp phiên bản. |
+| `defaultVersion` | `string \| string[]` | — | Phiên bản áp cho route không khai báo metadata. |
+| `prefix` | `string \| false` | `'v'` | Prefix đoạn URI; `false` đăng ký đoạn số trần (`/1/users`). |
+| `header` | `string` | `'X-API-Version'` | Header được đọc ở chế độ `header`. |
+| `key` | `string` | `'version'` | Tham số media-type được parse ở chế độ `media`. Chấp nhận key kiểu Nest kết thúc bằng `=` (vd. `'v='`). |
+| `extractor` | `(request: Request) => string \| string[] \| null \| undefined` | — | Tách phiên bản request ở chế độ `custom`. |
+
+**Dạng media-type được chấp nhận**: dạng tham số `application/json; version=2` / `application/json;v=1` (với `key: 'version'` hoặc `key: 'v='`), dạng key trần cũ `;version=2`, và dạng compact `;version2` / `;v1`.
+
+## Phiên bản Controller
+
+`@Controller({ path, version })` và `@Version(...)` cấp class đều ghi `VERSION_METADATA` lên class controller và áp cho mọi route của nó. `@Version()` cấp handler sẽ ghi đè phiên bản controller.
+
+```typescript
+import { Controller, Get, Version, VERSION_NEUTRAL } from '@galaxy-stack/orbit-core';
+
+@Controller({ path: 'users', version: '1' })
+export class UsersController {
+  @Get()
+  findAll() { /* v1 */ }
+
+  @Get(':id')
+  @Version('2') // ghi đè '1' của controller
+  findOne() { /* v2 */ }
+}
+
+@Controller('health')
+@Version(VERSION_NEUTRAL)
+export class HealthController {
+  @Get()
+  check() { return { status: 'ok' }; }
+}
+```
+
+Phiên bản có thể là chuỗi hoặc mảng không rỗng: `@Version(['2', '3'])` (hoặc `version: ['2', '3']`) đăng ký mọi phiên bản được liệt kê.
+
 ## Phiên bản cấp phương thức
+
+Các handler khác nhau trên cùng path có thể phục vụ phiên bản khác nhau. Router duyệt candidate theo thứ tự đăng ký và dispatch tới **candidate đầu tiên khớp phiên bản** của request:
 
 ```typescript
 @Controller('users')
@@ -104,7 +128,16 @@ export class UsersController {
 }
 ```
 
-Vì hai handler cùng method/path, router sẽ khớp route đầu tiên; hãy tách controller hoặc xử lý `VERSION_METADATA`/`accept-version` trong middleware.
+Với URI versioning chúng đăng ký thành `/v1/users` và `/v2/users`; với header/media-type versioning cả hai cùng ở `/users` và phiên bản của request chọn handler. Request có phiên bản không tồn tại hoặc không khớp nhận **404** (không fallback sang phiên bản khác).
+
+## Cách route được đăng ký và khớp
+
+- **URI versioning** chèn đoạn phiên bản trước path controller: controller `users` + `@Version('1')` → `/v1/users`; mảng phiên bản đăng ký một path cho mỗi phiên bản; `VERSION_NEUTRAL` và route không khai báo giữ ở path gốc (`/users`). Phiên bản nằm ngay trong path đã đăng ký nên không có filter phiên bản thêm lúc request.
+- **Header, media-type và custom versioning** giữ một path cho mỗi route; từng candidate được lọc bằng `matchesRequestVersion(requestVersion, routeVersion)`.
+- **Luật khớp request** (header/media/custom): route không khai báo và `VERSION_NEUTRAL` đi qua với mọi phiên bản request (hoặc không có); phiên bản tường minh yêu cầu request có phiên bản khớp (giao nhau với mảng). Nếu request **không** gửi phiên bản, nó không bao giờ fallback về `defaultVersion` — mặc định đã được gắn vào phiên bản hiệu lực của route. Phiên bản không tồn tại/không khớp trả **404**.
+- **Biên URI**: với `defaultVersion: '1'`, controller không khai báo phiên bản được nâng lên `/v1/...` và path trần trả 404 (hành vi NestJS). `VERSION_NEUTRAL` ở lại path gốc — `/neut` trả lời, `/v1/neut` thì không.
+- **Middleware**: `app.use(mw, { forRoutes, exclude })` khớp cả pathname gốc và pathname đã bỏ phiên bản khi URI versioning đang bật, nên `forRoutes(SomeController)` vẫn áp cho `/v1/...`; path đã bỏ chỉ được xét khi pathname gốc khớp một route đã đăng ký.
+- **Thứ tự**: định tuyến resolve path → method → candidate theo thứ tự; candidate đầu tiên khớp cả path và phiên bản sẽ thắng. Fallback cho route tham số, wildcard và `ALL` dùng cùng vị từ phiên bản.
 
 ## Phiên bản trung lập
 
@@ -121,4 +154,30 @@ export class HealthController {
 }
 ```
 
-`VERSION_NEUTRAL` là một `Symbol` mà `matchVersion` coi là khớp mọi phiên bản. Phiên bản tự động ở cấp router là khoảng trống/roadmap đã biết.
+`VERSION_NEUTRAL` là một `Symbol` khớp mọi phiên bản. Với URI versioning route giữ nguyên path gốc không version; với header/media-type/custom nó đi qua dù request có hay không có phiên bản. Mảng có thể trộn phiên bản và phần tử neutral (vd. `['1', VERSION_NEUTRAL]`): route neutral nhận request không có phiên bản, còn khi request có phiên bản thì phải khớp một trong các phần tử tường minh.
+
+## VersioningManager độc lập
+
+Router sở hữu một `VersioningManager` khi versioning được bật (`app.getVersioningManager()`), và singleton `versioningManager` vẫn được export từ `@galaxy-stack/orbit-core` cho wiring tùy chỉnh hoặc test. Nó có `configure(options)`, `getOptions()`, `extractVersion(request)`, `extractRequestVersion(request)`, `stripVersionFromUri(request)`, `stripVersionFromPath(pathname)`, `stripLeadingVersionFromPath(pathname)`, `matchVersion(requestVersion, handlerVersion)`, `matchesRequestVersion(requestVersion, handlerVersion)` và `buildVersionedPath(basePath, version)`.
+
+```typescript
+import { VersioningManager, VersioningType } from '@galaxy-stack/orbit-core';
+
+const versioning = new VersioningManager();
+versioning.configure({ type: VersioningType.URI, prefix: 'v', defaultVersion: '1' });
+
+versioning.extractRequestVersion(request);       // string | string[] | null
+versioning.stripVersionFromUri(request);         // { path: '/users', version: '1' }
+versioning.matchesRequestVersion('1', '1');      // true
+versioning.buildVersionedPath('/users', '1');    // '/v1/users'
+```
+
+Các helper `normalizeRequestVersion`, `resolveEffectiveVersion` và `expandVersionedRoutePaths` được export cùng `VersioningType`, `VersioningManager`, `RequestVersion`, `VersioningOptions`, `ResolvedVersioningOptions`, `Version`, `VERSION_METADATA` và `VERSION_NEUTRAL`. `@Version()` và `@Controller({ version })` cũng có sẵn từ `@galaxy-stack/orbit-common`.
+
+## Khác biệt so với NestJS
+
+- **Không có `setGlobalPrefix()`** — Orbit không triển khai prefix route toàn cục; hãy đặt prefix trong `@Controller('api/users')` hoặc thêm middleware.
+- **Không lọc route theo Host** — `@Controller({ host })` chỉ lưu metadata (kiểm tra trong guard/middleware hoặc dùng `@HostParam()`), và versioning không chặn theo Host.
+- **Dạng extractor tùy chỉnh** — `extractor(request)` trả `string`, `string[]`, hoặc `null`/`undefined` (giá trị rỗng nghĩa là "không có phiên bản").
+- **Parse media-type là tập mở rộng** — dạng `key: 'v='` của Nest cùng dạng cũ `;version=2` / `;version2` đều parse được.
+- **`@Controller` không có tùy chọn `scope`** — controller phạm vi request theo phạm vi phụ thuộc của nó (xem [Tiêm phụ thuộc](/vi/guide/dependency-injection)); phiên bản API dùng `version` hoặc `@Version()`.

@@ -290,7 +290,7 @@ class MyService implements OnModuleInit, OnApplicationBootstrap, OnApplicationSh
 
 ### @Version
 
-Records `VERSION_METADATA` on the controller or handler for `VersioningManager` (standalone — the router does not yet enforce versions automatically; see [API Versioning](/guide/versioning)).
+Declares the API version(s) a controller or handler responds to. Writes `VERSION_METADATA` on the handler (method-level `@Version` overrides the controller) or class; the router applies it once `app.enableVersioning()` is called. See [API Versioning](/guide/versioning).
 
 ```typescript
 @Controller('users')

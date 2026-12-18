@@ -90,7 +90,7 @@ Modules are compiled into a single shared DI container by default; controllers a
 | WebSocket | ✅ | ✅ |
 | CLI / MCP | ✅ (Bun-only CLI, stdio MCP, skills) | ✅ Nest CLI |
 | CQRS | ✅ (@Saga() + ofType()) | ✅ (@nestjs/cqrs) |
-| Versioning | Standalone manager (not wired to router yet) | ✅ |
+| Versioning | ✅ (`enableVersioning()`: URI/Header/Media-type/Custom) | ✅ |
 | External Dependencies | Minimal | Many |
 
 ## Requirements

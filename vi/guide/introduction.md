@@ -90,7 +90,7 @@ Module được compile vào một container DI dùng chung theo mặc định; 
 | WebSocket | ✅ | ✅ |
 | CLI / MCP | ✅ (CLI chỉ Bun, MCP stdio, skill) | ✅ Nest CLI |
 | CQRS | ✅ (@Saga() + ofType()) | ✅ (@nestjs/cqrs) |
-| Versioning | Manager độc lập (chưa nối router) | ✅ |
+| Versioning | ✅ (`enableVersioning()`: URI/Header/Media-type/Custom) | ✅ |
 | Phụ thuộc ngoài | Tối thiểu | Nhiều |
 
 ## Yêu cầu

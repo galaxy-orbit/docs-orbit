@@ -63,15 +63,18 @@ await app.listen(3000);
 | `useGlobalInterceptors(...items)` | Thêm interceptor toàn cục |
 | `useGlobalFilters(...items)` | Thêm filter toàn cục |
 | `getGlobalEnhancers()` | Snapshot `{ tokens, instances: { guards, pipes, interceptors, filters } }` |
+| `enableVersioning(options?)` | Bật API versioning tương thích NestJS (chainable; không tham số = URI prefix `v`). Xem [Phiên bản API](/vi/guide/versioning) |
+| `getVersioningManager()` | `VersioningManager` đang chạy, hoặc `null` khi chưa bật versioning |
+| `getVersioningOptions()` | Options versioning đã áp mặc định, hoặc `null` |
 | `onShutdown(callback)` | Đăng ký callback tắt `(signal?) => void` |
 | `enableShutdownHooks()` | No-op tương thích NestJS — `listen()` luôn cài graceful shutdown |
 | `getContainer()` | `Container` DI (resolve provider bằng `await app.getContainer().resolve(Token)`) |
-| `getRoutes()` | `RouteDefinition[]`: `{ path, method, controller, methodName, handler }` |
+| `getRoutes()` | `RouteDefinition[]`: `{ path, method, controller, methodName, handler, version? }`. `path` là path controller/route không kèm prefix phiên bản URI; `version` là phiên bản tường minh từ `@Version()` / `@Controller({ version })` (`undefined` khi chỉ có `defaultVersion`) |
 | `setRoutes(routes)`, `setModules(modules)`, `setMiddlewareConfigurations(configs)` | Dùng bởi devtools / test |
 | `getServer()` | Server `Bun.serve` bên dưới (hoặc `null`) |
 | `port` | Cổng đã bind (sau `listen()`) |
 
-**Không có** `app.getService()`, `app.getUrl()`, `app.enableVersioning()` hay `BunFactory.createMicroservice()`. Microservice dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`; resolve service qua `app.getContainer().resolve(Token)`.
+**Không có** `app.getService()`, `app.getUrl()`, `app.setGlobalPrefix()` hay `BunFactory.createMicroservice()`. Microservice dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`; resolve service qua `app.getContainer().resolve(Token)`. API versioning là tùy chọn: gọi `app.enableVersioning(options?)` trước `listen()` — router sau đó đăng ký/khớp route theo phiên bản (xem [Phiên bản API](/vi/guide/versioning)).
 
 ## Decorator Module
 
@@ -131,7 +134,7 @@ Trong interceptor/pipe/guard, hợp đồng dựa trên Promise: `OrbitIntercept
 - **Telemetry**: `onRequestTelemetry(listener)` (trả hàm huỷ), `emitRequestTelemetry`
 - **Re-export config**: `ConfigModule`, `ConfigService`, `registerAs`, `CONFIG_OPTIONS`, `CONFIGURATION_TOKEN`, `CONFIGURATION_SERVICE_TOKEN`
 - **Re-export validation**: `ValidationPipe`, `ZodValidationPipe`, `createZodDto`, `TrimPipe`, `Parse*Pipe`, `DefaultValuePipe`
-- **Versioning**: `VersioningManager`, `versioningManager`, `VersioningType`, `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL` (độc lập — chưa nối vào router)
+- **Versioning**: `VersioningManager`, `versioningManager`, `VersioningType` (`URI`/`HEADER`/`MEDIA_TYPE`/`CUSTOM`), `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL`, cùng helper `normalizeRequestVersion`, `resolveEffectiveVersion`, `expandVersionedRoutePaths`; đã nối vào router HTTP qua `app.enableVersioning(options?)` (xem [Phiên bản API](/vi/guide/versioning))
 
 ## Xuất khẩu
 
@@ -143,7 +146,7 @@ export { OrbitFactory, BunFactory, GalaxyFactory, OrbitApplication, RequestHandl
 export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry, ModuleBoundaryError, validateModuleBoundaries };
 export { CircuitBreaker, CircuitBreakerRegistry, circuitBreakerRegistry, CircuitOpenError, CircuitTimeoutError };
 export { ClusterManager, GracefulShutdownManager };
-export { VersioningManager, versioningManager };
+export { VersioningManager, versioningManager, normalizeRequestVersion, resolveEffectiveVersion, expandVersionedRoutePaths };
 
 // Decorator
 export {

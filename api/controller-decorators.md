@@ -25,8 +25,9 @@ export class ApiUsersController {}
 |--------|------|-------------|
 | `path` | string | Route prefix (optional) |
 | `host` | string \| string[] | Host header metadata. Stored via `Reflector.getControllerHost()`; the router does **not** filter routes by Host yet — enforce it in a guard/middleware or use `@HostParam()`. |
+| `version` | string \| string[] \| `VERSION_NEUTRAL` | API version(s) for every route in the controller (a handler-level `@Version()` overrides it). Requires `app.enableVersioning()` — see [API Versioning](/guide/versioning). |
 
-`@Controller` has no `scope` or `version` options. Request-scoped controllers follow the scope of their dependencies (see [Dependency Injection](/guide/dependency-injection)); API versions are declared with `@Version()`.
+`@Controller` has no `scope` option. Request-scoped controllers follow the scope of their dependencies (see [Dependency Injection](/guide/dependency-injection)); API versions are declared with `@Controller({ version })` or `@Version()`.
 
 ## @UseGuards
 
@@ -87,7 +88,7 @@ export class UsersController {}
 
 ## @Version
 
-Declare the API version(s) a controller or route handles. `@Version` stores `VERSION_METADATA` metadata read by `@galaxy-stack/orbit-core`'s `VersioningManager`. It does not register routes by itself — see [API Versioning](/guide/versioning).
+Declare the API version(s) a controller or route handles. `@Version` stores `VERSION_METADATA` on the class or handler; the router reads it when `app.enableVersioning()` is active (a method-level `@Version` overrides `@Controller({ version })` / class-level `@Version`). See [API Versioning](/guide/versioning).
 
 ```typescript
 import { Controller, Version, VERSION_NEUTRAL } from '@galaxy-stack/orbit-core';

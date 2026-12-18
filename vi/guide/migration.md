@@ -279,4 +279,4 @@ const app = await BunFactory.create(AppModule);
 ### Không được hỗ trợ
 - Nest CLI schematics (dùng `orbit generate` của Orbit CLI chỉ chạy Bun)
 - Nest DevTools (dùng `@galaxy-stack/orbit-devtools`)
-- Đóng gói module là tùy chọn (`strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap; mặc định vẫn một container dùng chung) và versioning API tự động (`VersioningManager` độc lập)
+- Đóng gói module là tùy chọn (`strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap; mặc định vẫn một container dùng chung). API versioning được hỗ trợ (`app.enableVersioning()` + `@Controller({ version })`/`@Version()`, ngữ nghĩa NestJS); chỉ thiếu `setGlobalPrefix()` và lọc route theo Host — xem [Phiên bản API](/vi/guide/versioning#khac-biet-so-voi-nestjs)

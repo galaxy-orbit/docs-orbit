@@ -63,15 +63,18 @@ await app.listen(3000);
 | `useGlobalInterceptors(...items)` | Append global interceptors |
 | `useGlobalFilters(...items)` | Append global filters |
 | `getGlobalEnhancers()` | Snapshot `{ tokens, instances: { guards, pipes, interceptors, filters } }` |
+| `enableVersioning(options?)` | Enable NestJS-compatible API versioning (chainable; no args = URI with prefix `v`). See [API Versioning](/guide/versioning) |
+| `getVersioningManager()` | Active `VersioningManager`, or `null` when versioning is disabled |
+| `getVersioningOptions()` | Resolved versioning options (defaults applied), or `null` |
 | `onShutdown(callback)` | Register a shutdown callback `(signal?) => void` |
 | `enableShutdownHooks()` | NestJS-compat no-op — `listen()` always installs graceful shutdown |
 | `getContainer()` | The DI `Container` (resolve providers with `await app.getContainer().resolve(Token)`) |
-| `getRoutes()` | `RouteDefinition[]`: `{ path, method, controller, methodName, handler }` |
+| `getRoutes()` | `RouteDefinition[]`: `{ path, method, controller, methodName, handler, version? }`. `path` is the controller/route path without a URI version prefix; `version` is the explicit version from `@Version()` / `@Controller({ version })` (`undefined` when only `defaultVersion` applies) |
 | `setRoutes(routes)`, `setModules(modules)`, `setMiddlewareConfigurations(configs)` | Used by devtools / tests |
 | `getServer()` | Underlying `Bun.serve` server (or `null`) |
 | `port` | Bound port (after `listen()`) |
 
-There is **no** `app.getService()`, `app.getUrl()`, `app.enableVersioning()` or `BunFactory.createMicroservice()`. Microservices use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`; resolve services through `app.getContainer().resolve(Token)`.
+There is **no** `app.getService()`, `app.getUrl()`, `app.setGlobalPrefix()` or `BunFactory.createMicroservice()`. Microservices use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`; resolve services through `app.getContainer().resolve(Token)`. API versioning is opt-in: call `app.enableVersioning(options?)` before `listen()` — the router then registers/`matches` versioned routes (see [API Versioning](/guide/versioning)).
 
 ## Module Decorator
 
@@ -131,7 +134,7 @@ Inside interceptor/pipes/guards, contracts are Promise-based: `OrbitInterceptor`
 - **Telemetry**: `onRequestTelemetry(listener)` (returns unsubscribe), `emitRequestTelemetry`
 - **Config re-exports**: `ConfigModule`, `ConfigService`, `registerAs`, `CONFIG_OPTIONS`, `CONFIGURATION_TOKEN`, `CONFIGURATION_SERVICE_TOKEN`
 - **Validation re-exports**: `ValidationPipe`, `ZodValidationPipe`, `createZodDto`, `TrimPipe`, `Parse*Pipe`, `DefaultValuePipe`
-- **Versioning**: `VersioningManager`, `versioningManager`, `VersioningType`, `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL` (standalone — not wired into the router)
+- **Versioning**: `VersioningManager`, `versioningManager`, `VersioningType` (`URI`/`HEADER`/`MEDIA_TYPE`/`CUSTOM`), `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL`, plus helpers `normalizeRequestVersion`, `resolveEffectiveVersion`, `expandVersionedRoutePaths`; wired into the HTTP router through `app.enableVersioning(options?)` (see [API Versioning](/guide/versioning))
 
 ## Exports
 
@@ -143,7 +146,7 @@ export { OrbitFactory, BunFactory, GalaxyFactory, OrbitApplication, RequestHandl
 export { Container, ModuleScanner, ModuleCompiler, ValidationPipe, ExecutionPipeline, CorsMiddleware, StaticMiddleware, TimeoutMiddleware, MiddlewareRegistry, ModuleBoundaryError, validateModuleBoundaries };
 export { CircuitBreaker, CircuitBreakerRegistry, circuitBreakerRegistry, CircuitOpenError, CircuitTimeoutError };
 export { ClusterManager, GracefulShutdownManager };
-export { VersioningManager, versioningManager };
+export { VersioningManager, versioningManager, normalizeRequestVersion, resolveEffectiveVersion, expandVersionedRoutePaths };
 
 // Decorators
 export {

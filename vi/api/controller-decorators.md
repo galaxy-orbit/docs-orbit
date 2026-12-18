@@ -25,8 +25,9 @@ export class ApiUsersController {}
 |----------|------|------|
 | `path` | string | Tiền tố route (tùy chọn) |
 | `host` | string \| string[] | Metadata host (đọc qua `Reflector.getControllerHost()`); router **chưa** lọc route theo Host — hãy kiểm tra trong guard/middleware hoặc dùng `@HostParam()`. |
+| `version` | string \| string[] \| `VERSION_NEUTRAL` | Phiên bản API cho mọi route của controller (`@Version()` cấp handler ghi đè). Cần `app.enableVersioning()` — xem [Phiên bản API](/vi/guide/versioning). |
 
-`@Controller` không có tùy chọn `scope` hay `version`. Controller phạm vi request theo phạm vi phụ thuộc của nó (xem [Tiêm phụ thuộc](/vi/guide/dependency-injection)); phiên bản API khai báo bằng `@Version()`.
+`@Controller` không có tùy chọn `scope`. Controller phạm vi request theo phạm vi phụ thuộc của nó (xem [Tiêm phụ thuộc](/vi/guide/dependency-injection)); phiên bản API khai báo bằng `@Controller({ version })` hoặc `@Version()`.
 
 ## @UseGuards
 
@@ -87,7 +88,7 @@ export class UsersController {}
 
 ## @Version
 
-Khai báo phiên bản API mà controller/phương thức phục vụ. `@Version` lưu metadata `VERSION_METADATA` mà `VersioningManager` của `@galaxy-stack/orbit-core` đọc. Nó không tự đăng ký route — xem [Phiên bản API](/vi/guide/versioning).
+Khai báo phiên bản API mà controller/phương thức phục vụ. `@Version` lưu `VERSION_METADATA` lên class hoặc handler; router đọc metadata này khi `app.enableVersioning()` được bật (`@Version` cấp method ghi đè `@Controller({ version })` / `@Version()` cấp class). Xem [Phiên bản API](/vi/guide/versioning).
 
 ```typescript
 import { Controller, Version, VERSION_NEUTRAL } from '@galaxy-stack/orbit-core';
