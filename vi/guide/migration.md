@@ -62,7 +62,9 @@ orbit migrate imports ./my-nestjs-app
 | `@nestjs/jwt` | `@galaxy-stack/orbit-auth` |
 | `@nestjs/passport` | `@galaxy-stack/orbit-auth` |
 | `@nestjs/cache-manager` | `@galaxy-stack/orbit-cache` |
-| `@nestjs/swagger` | `@galaxy-stack/orbit-swagger` |
+| `@nestjs/swagger` | `@galaxy-stack/orbit-swagger` (helper mapped-type `PartialType`/`PickType`/`OmitType`/`IntersectionType` → `@galaxy-stack/orbit-mapped-types`) |
+| `@nestjs/cqrs` | `@galaxy-stack/orbit-cqrs` |
+| `@nestjs/mapped-types` | `@galaxy-stack/orbit-mapped-types` |
 | `@nestjs/testing` | `@galaxy-stack/orbit-testing` |
 | `@nestjs/platform-express` | `@galaxy-stack/orbit-platform-bun` |
 | `@nestjs/platform-fastify` | `@galaxy-stack/orbit-platform-bun` |
