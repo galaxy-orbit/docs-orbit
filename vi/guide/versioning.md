@@ -3,7 +3,7 @@
 Orbit cung cấp `VersioningManager`, `@Version()` và `VERSION_NEUTRAL` để đánh dấu phiên bản API.
 
 ::: info Phiên bản package và phiên bản API
-Trang này nói về **phiên bản API** cho các route HTTP của bạn. Số phiên bản của chính các package Orbit (vd. `@galaxy-stack/orbit-core 0.3.1`) theo luồng phát hành changeset mô tả ở [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) — mỗi package được version trong monorepo và xuất bản từ repository riêng `galaxy-orbit/orbit-<name>`.
+Trang này nói về **phiên bản API** cho các route HTTP của bạn. Số phiên bản của chính các package Orbit (vd. `@galaxy-stack/orbit-core 0.3.2`) theo luồng phát hành changeset mô tả ở [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) — mỗi package được version trong monorepo và xuất bản từ repository riêng `galaxy-orbit/orbit-<name>`.
 :::
 
 ## Cách hoạt động hiện tại

@@ -72,12 +72,12 @@ Có thể dùng `bunx @galaxy-stack/orbit-mcp` thay cho `npx -y @galaxy-stack/or
 | `orbit_scaffold_graphql` | Sinh resolver, object/input type và wiring module kèm giới hạn bảo mật và ghi chú wiring guard (tùy chọn DataLoader) |
 | `orbit_security_review` | Chạy checklist tĩnh trên code dán vào: thiếu validation, guard, rate limit, GraphQL limit, secret cứng, HTML chưa làm sạch, mutation/subscription GraphQL thiếu auth… (nhận diện `sanitizeHtml`/`stripHtml`/`escapeHtml`/`SanitizationPipe`/`XssPipe`; review chỉ GraphQL bỏ qua finding về header bảo mật) |
 
-Chủ đề kiến thức gồm bề mặt API được sinh của mọi package `@galaxy-stack/orbit-*` (chữ ký, thành viên interface, method class), các chủ đề pattern (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `package-map`), `pitfalls`, `absent` (tên không tồn tại) và `security-checklist`. Mỗi chủ đề cũng được expose thành resource `orbit://knowledge/<id>`.
+Chủ đề kiến thức gồm bề mặt API được sinh của các package được index (chữ ký, thành viên interface, method class) — cùng các chủ đề pattern (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `package-map`), `pitfalls`, `absent` (tên không tồn tại) và `security-checklist`. Mỗi chủ đề cũng được expose thành resource `orbit://knowledge/<id>`.
 
 `orbit_scaffold_module` chỉ tạo khung khởi đầu — không nối database. Với database thật, dùng `orbit_recipe({ task: "database-wiring" })` hoặc `"migrations"`.
 
 ::: info Kiến thức theo phiên bản
-Bề mặt kiến thức MCP được sinh từ các package đã phát hành (ví dụ `orbit-core 0.3.1`, `orbit-graphql 0.1.17`, `orbit-throttler 0.1.12`), nên nó báo các hành vi theo phiên bản — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, hoặc `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ metadata trên 0.1.16 trở về trước). Gọi `orbit_environment` để xem bản cài của bạn có khác phiên bản được index không.
+Bề mặt kiến thức MCP được sinh từ các package đã phát hành (ví dụ `orbit-core 0.3.2`, `orbit-graphql 0.1.17`, `orbit-throttler 0.1.12`, `orbit-cqrs 0.2.0`, `orbit-compression 0.2.0`, `orbit-mapped-types 0.2.0`), nên nó báo các hành vi theo phiên bản — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ metadata trên 0.1.16 trở về trước), dedupe module động + `@InjectRepository()` constructor DI được sửa từ `orbit-core 0.3.2` / `orbit-database 0.1.13`, và `strictModuleBoundaries` tùy chọn từ `orbit-core 0.3.2`. Gọi `orbit_environment` để xem bản cài của bạn có khác phiên bản được index không.
 :::
 
 ## Prompts

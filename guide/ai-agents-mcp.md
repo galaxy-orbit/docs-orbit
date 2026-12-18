@@ -72,12 +72,12 @@ args = ["-y", "@galaxy-stack/orbit-mcp"]
 | `orbit_scaffold_graphql` | Generate a GraphQL resolver, object/input types and module wiring with security limits and guard wiring notes (optional DataLoader wiring) |
 | `orbit_security_review` | Run a static checklist against pasted source: missing validation, guards, rate limits, GraphQL limits, hardcoded secrets, unsanitized HTML, GraphQL mutation/subscription without auth, and more (recognizes `sanitizeHtml`/`stripHtml`/`escapeHtml`/`SanitizationPipe`/`XssPipe`; a GraphQL-only review skips header-security findings) |
 
-Knowledge topics include the generated API surface of every `@galaxy-stack/orbit-*` package (signatures, interface members, class methods), pattern topics (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `package-map`), `pitfalls`, `absent` (names that do not exist) and `security-checklist`. Each topic is also exposed as a resource `orbit://knowledge/<id>`.
+Knowledge topics include the generated API surface of the indexed packages (signatures, interface members, class methods) — plus pattern topics (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `package-map`), `pitfalls`, `absent` (names that do not exist) and `security-checklist`. Each topic is also exposed as a resource `orbit://knowledge/<id>`.
 
 `orbit_scaffold_module` produces a starting shape only — it wires no database. For a real database use `orbit_recipe({ task: "database-wiring" })` or `"migrations"`.
 
 ::: info Version-qualified knowledge
-The MCP knowledge surface is generated from the published packages (e.g. `orbit-core 0.3.1`, `orbit-graphql 0.1.17`, `orbit-throttler 0.1.12`), so it reports version-specific behaviour — for example `@Catch` metadata being ignored on ≤ 0.2.4 and matched via `instanceof` from 0.3.0, or `@UseGuards()` on GraphQL resolvers running from `orbit-graphql` 0.1.17 (metadata only on 0.1.16 and earlier). Call `orbit_environment` to see whether your install differs from the indexed versions.
+The MCP knowledge surface is generated from the published packages (e.g. `orbit-core 0.3.2`, `orbit-graphql 0.1.17`, `orbit-throttler 0.1.12`, `orbit-cqrs 0.2.0`, `orbit-compression 0.2.0`, `orbit-mapped-types 0.2.0`), so it reports version-specific behaviour — for example `@Catch` metadata being ignored on ≤ 0.2.4 and matched via `instanceof` from 0.3.0, `@UseGuards()` on GraphQL resolvers running from `orbit-graphql` 0.1.17 (metadata only on 0.1.16 and earlier), dynamic-module dedupe + `@InjectRepository()` constructor DI fixed in `orbit-core 0.3.2` / `orbit-database 0.1.13`, and opt-in `strictModuleBoundaries` from `orbit-core 0.3.2`. Call `orbit_environment` to see whether your install differs from the indexed versions.
 :::
 
 ## Prompts

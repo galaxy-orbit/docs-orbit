@@ -24,7 +24,7 @@ npx -y @galaxy-stack/orbit-mcp
 bunx @galaxy-stack/orbit-mcp
 ```
 
-The server has zero runtime dependencies and runs under Bun or Node ≥ 18 (on Node 18–22 the entry point is detected by comparing `process.argv[1]` with the module path, because `import.meta.main` is only guaranteed on Bun and Node ≥ 24.2). It lives in its own repository, [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), and is published from its changeset-driven `.github/workflows/publish.yml` (OIDC trusted publishing, rebuilding the `.mcpb` bundle before publish); the current line is **0.4.3**.
+The server has zero runtime dependencies and runs under Bun or Node ≥ 18 (on Node 18–22 the entry point is detected by comparing `process.argv[1]` with the module path, because `import.meta.main` is only guaranteed on Bun and Node ≥ 24.2). It lives in its own repository, [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), and is published from its changeset-driven `.github/workflows/publish.yml` (OIDC trusted publishing, rebuilding the `.mcpb` bundle before publish); the current line is **0.4.4**.
 
 ## Connect to your AI agent
 
@@ -52,7 +52,7 @@ Implements MCP `2025-03-26` over stdio (newline-delimited JSON-RPC 2.0): `initia
 Resources are exposed as `orbit://knowledge/<id>`; prompts are `build_orbit_feature` (arguments `feature`, optional `storage`), `harden_graphql_api` and `migrate_from_nestjs` (argument `nest_code`). `prompts/get` with a missing required argument returns JSON-RPC error `-32602` naming the missing arguments; unknown resource URIs and prompt names also return `-32602`.
 
 ::: info Version-qualified knowledge
-The knowledge surface is generated from the published packages (e.g. `orbit-core@0.3.1`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`), so it reports published-version behaviour — for example `@Catch` metadata being ignored on ≤ 0.2.4 and matched via `instanceof` from 0.3.0, or GraphQL resolver `@UseGuards()` running from `orbit-graphql` 0.1.17 (metadata only on 0.1.16 and earlier). Call `orbit_environment` to check your install against the indexed versions.
+The knowledge surface is generated from the published packages (e.g. `orbit-core@0.3.2`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`), so it reports published-version behaviour — for example `@Catch` metadata being ignored on ≤ 0.2.4 and matched via `instanceof` from 0.3.0, or GraphQL resolver `@UseGuards()` running from `orbit-graphql` 0.1.17 (metadata only on 0.1.16 and earlier). Call `orbit_environment` to check your install against the indexed versions.
 :::
 
 See [MCP & Skills for AI Agents](/guide/ai-agents-mcp) for setup instructions per agent.

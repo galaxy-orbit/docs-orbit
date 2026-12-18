@@ -24,7 +24,7 @@ npx -y @galaxy-stack/orbit-mcp
 bunx @galaxy-stack/orbit-mcp
 ```
 
-Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module, vì `import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). Server nằm ở repository riêng [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), xuất bản từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing, build lại bundle `.mcpb` trước khi publish); dòng hiện tại là **0.4.3**.
+Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module, vì `import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). Server nằm ở repository riêng [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), xuất bản từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing, build lại bundle `.mcpb` trước khi publish); dòng hiện tại là **0.4.4**.
 
 ## Kết nối với AI agent
 
@@ -52,7 +52,7 @@ Implement MCP `2025-03-26` qua stdio (JSON-RPC 2.0 phân tách dòng): `initiali
 Resource được expose dưới dạng `orbit://knowledge/<id>`; prompt gồm `build_orbit_feature` (tham số `feature`, tùy chọn `storage`), `harden_graphql_api` và `migrate_from_nestjs` (tham số `nest_code`). `prompts/get` thiếu tham số bắt buộc trả JSON-RPC error `-32602` kèm tên tham số thiếu; URI resource hoặc tên prompt không tồn tại cũng trả `-32602`.
 
 ::: info Kiến thức theo phiên bản
-Bề mặt kiến thức được sinh từ các package đã phát hành (ví dụ `orbit-core@0.3.1`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`), nên nó báo hành vi của bản phát hành — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, hoặc `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ là metadata trên 0.1.16 trở về trước). Gọi `orbit_environment` để đối chiếu bản cài với phiên bản được index.
+Bề mặt kiến thức được sinh từ các package đã phát hành (ví dụ `orbit-core@0.3.2`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`), nên nó báo hành vi của bản phát hành — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, hoặc `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ là metadata trên 0.1.16 trở về trước). Gọi `orbit_environment` để đối chiếu bản cài với phiên bản được index.
 :::
 
 Xem [MCP & Skills cho AI Agents](/vi/guide/ai-agents-mcp) để biết cách cấu hình cho từng agent.
