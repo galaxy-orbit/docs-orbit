@@ -14,7 +14,7 @@ bunx @galaxy-stack/orbit-mcp
 bun add -g @galaxy-stack/orbit-mcp
 ```
 
-Server có **không phụ thuộc runtime**, chạy dưới Bun hoặc Node ≥ 18, nói MCP `2025-03-26` qua stdio (JSON-RPC 2.0 phân tách dòng). Trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module (`import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). **Không có endpoint HTTP hosted** — đây là tiến trình stdio cục bộ. Ngoài ra có bundle `.mcpb` (`orbit-mcp.mcpb`) và listing trên Smithery.
+Server có **không phụ thuộc runtime**, chạy dưới Bun hoặc Node ≥ 18, nói MCP `2025-03-26` qua stdio (JSON-RPC 2.0 phân tách dòng). Trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module (`import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). **Không có endpoint HTTP hosted** — đây là tiến trình stdio cục bộ. Ngoài ra có bundle `.mcpb` (`orbit-mcp.mcpb`) và listing trên Smithery. Dòng hiện tại là **0.4.4**; bề mặt API được sinh từ 12 package đã phát hành (`orbit-core` 0.3.2, `orbit-common` 0.2.1, `orbit-database` 0.1.13, `orbit-security` 0.1.11, `orbit-throttler` 0.1.12, `orbit-graphql` 0.1.17, `orbit-validation` 0.1.12, `orbit-microservices` 0.1.11, `orbit-swagger` 0.1.12, `orbit-cqrs` 0.2.0, `orbit-compression` 0.2.0, `orbit-mapped-types` 0.2.0 — 56.647 ký tự / 667 symbol) và skill đi kèm là v1.5.0.
 
 ## Kết nối với AI agent
 
@@ -66,18 +66,18 @@ Có thể dùng `bunx @galaxy-stack/orbit-mcp` thay cho `npx -y @galaxy-stack/or
 |---|---|
 | `orbit_knowledge_topics` | Liệt kê chủ đề kiến thức kèm tóm tắt |
 | `orbit_knowledge_read` | Đọc `{ id }`, `{ id, section }`, alias `{ section }`, hoặc `{ symbol }` để lấy package và khai báo của một export |
-| `orbit_recipe` | Trả một công thức wiring đã kiểm chứng theo task: `throttle-per-route`, `rate-limit`, `security-baseline`, `csrf`, `database-wiring`, `migrations`, `middleware`, `cors`, `filters`, `guards`, `zod-validation`, `e2e-test`, `graphql`, `microservices` |
+| `orbit_recipe` | Trả một công thức wiring đã kiểm chứng theo task: `throttle-per-route`, `rate-limit`, `security-baseline`, `csrf`, `database-wiring`, `migrations`, `middleware`, `cors`, `filters`, `guards`, `zod-validation`, `e2e-test`, `versioning` / `api-versioning`, `cqrs` / `saga` / `sagas`, `compression` / `streaming-compression`, `mapped-types` / `dto-mapping`, `graphql`, `microservices` |
 | `orbit_environment` | So sánh phiên bản `@galaxy-stack/orbit-*` đang cài với phiên bản knowledge base được sinh từ — nêu đúng chênh lệch phiên bản trên một dòng |
 | `orbit_scaffold_module` | Sinh module tính năng (module, controller có Zod validation, service, tùy chọn file test `bun:test` cho service + controller — test controller có ca từ chối theo schema Zod) |
 | `orbit_scaffold_graphql` | Sinh resolver, object/input type và wiring module kèm giới hạn bảo mật và ghi chú wiring guard (tùy chọn DataLoader) |
 | `orbit_security_review` | Chạy checklist tĩnh trên code dán vào: thiếu validation, guard, rate limit, GraphQL limit, secret cứng, HTML chưa làm sạch, mutation/subscription GraphQL thiếu auth… (nhận diện `sanitizeHtml`/`stripHtml`/`escapeHtml`/`SanitizationPipe`/`XssPipe`; review chỉ GraphQL bỏ qua finding về header bảo mật) |
 
-Chủ đề kiến thức gồm bề mặt API được sinh của các package được index (chữ ký, thành viên interface, method class) — cùng các chủ đề pattern (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `package-map`), `pitfalls`, `absent` (tên không tồn tại) và `security-checklist`. Mỗi chủ đề cũng được expose thành resource `orbit://knowledge/<id>`.
+Chủ đề kiến thức gồm bề mặt API được sinh của 12 package được index (chữ ký, thành viên interface, method class) — cùng các chủ đề pattern (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `database-pattern`, `versioning-pattern`, `cqrs-pattern`, `compression-pattern`, `mapped-types-pattern`), `package-map`, `recipes`, `pitfalls`, `absent` (tên không tồn tại) và `security-checklist`. Mỗi chủ đề cũng được expose thành resource `orbit://knowledge/<id>`.
 
 `orbit_scaffold_module` chỉ tạo khung khởi đầu — không nối database. Với database thật, dùng `orbit_recipe({ task: "database-wiring" })` hoặc `"migrations"`.
 
 ::: info Kiến thức theo phiên bản
-Bề mặt kiến thức MCP được sinh từ các package đã phát hành (ví dụ `orbit-core 0.3.2`, `orbit-graphql 0.1.17`, `orbit-throttler 0.1.12`, `orbit-cqrs 0.2.0`, `orbit-compression 0.2.0`, `orbit-mapped-types 0.2.0`), nên nó báo các hành vi theo phiên bản — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ metadata trên 0.1.16 trở về trước), dedupe module động + `@InjectRepository()` constructor DI được sửa từ `orbit-core 0.3.2` / `orbit-database 0.1.13`, và `strictModuleBoundaries` tùy chọn từ `orbit-core 0.3.2`. Gọi `orbit_environment` để xem bản cài của bạn có khác phiên bản được index không.
+Bề mặt kiến thức MCP được sinh từ các package đã phát hành (ví dụ `orbit-core 0.3.2`, `orbit-graphql 0.1.17`, `orbit-throttler 0.1.12`, `orbit-cqrs 0.2.0`, `orbit-compression 0.2.0`, `orbit-mapped-types 0.2.0`), nên nó báo các hành vi theo phiên bản — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ metadata trên 0.1.16 trở về trước), dedupe module động + `@InjectRepository()` constructor DI được sửa từ `orbit-core 0.3.2` / `orbit-database 0.1.13`, `strictModuleBoundaries` tùy chọn từ `orbit-core 0.3.2`, API versioning tùy chọn (`enableVersioning` / `@Version` / `VersioningType`) từ `orbit-core` 0.3.2, CQRS saga (`@Saga()` + `ofType()`) từ `orbit-cqrs` 0.2.0, nén streaming (`stream: true`) từ `orbit-compression` 0.2.0, và `IntersectionType` variadic từ `orbit-mapped-types` 0.2.0. `app.setGlobalPrefix()` và lọc route theo Host vẫn không có. Gọi `orbit_environment` để xem bản cài của bạn có khác phiên bản được index không.
 :::
 
 ## Prompts

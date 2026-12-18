@@ -8,8 +8,8 @@ Model Context Protocol server đưa kiến thức framework, công thức wiring
 
 | Năng lực | Tools / Resources | Mục đích |
 |---|---|---|
-| Kiến thức | `orbit_knowledge_topics`, `orbit_knowledge_read`, `orbit://knowledge/*` | Bề mặt export được sinh của mọi package `@galaxy-stack/orbit-*` (chữ ký, thành viên interface, method class), pattern, pitfalls đo được, các tên không tồn tại |
-| Công thức | `orbit_recipe` | Một công thức wiring đã kiểm chứng theo task (throttle-per-route, database-wiring, migrations, security-baseline, filters, middleware, …) |
+| Kiến thức | `orbit_knowledge_topics`, `orbit_knowledge_read`, `orbit://knowledge/*` | Bề mặt export được sinh của **12 package được index** — `orbit-core` 0.3.2, `orbit-common` 0.2.1, `orbit-database` 0.1.13, `orbit-security` 0.1.11, `orbit-throttler` 0.1.12, `orbit-graphql` 0.1.17, `orbit-validation` 0.1.12, `orbit-microservices` 0.1.11, `orbit-swagger` 0.1.12, `orbit-cqrs` 0.2.0, `orbit-compression` 0.2.0 và `orbit-mapped-types` 0.2.0 (chữ ký, thành viên interface, method class) — cùng các chủ đề pattern (`module-pattern`, `controller-pattern`, `di-pattern`, `graphql-pattern`, `validation-pattern`, `testing-pattern`, `microservices-pattern`, `versioning-pattern`, `cqrs-pattern`, `compression-pattern`, `mapped-types-pattern`, `database-pattern`), `package-map`, `pitfalls` đo được, `absent` (tên không tồn tại), `security-checklist` và `recipes` |
+| Công thức | `orbit_recipe` | Một công thức wiring đã kiểm chứng theo task (throttle-per-route, rate-limit, database-wiring, migrations, security-baseline, filters, middleware, versioning/api-versioning, cqrs/saga/sagas, compression/streaming-compression, mapped-types/dto-mapping, graphql, microservices, …) |
 | Môi trường | `orbit_environment` | Phiên bản `@galaxy-stack` đang cài cạnh phiên bản bề mặt được sinh từ — nêu đúng chênh lệch phiên bản trên một dòng |
 | Sinh code | `orbit_scaffold_module`, `orbit_scaffold_graphql` | Tạo module hoàn chỉnh với validation, guard, test (module: test service + controller, có ca từ chối theo schema Zod; GraphQL: `@ObjectType`/`@InputType`, resolver, ghi chú wiring loader và guard) |
 | Rà soát bảo mật | `orbit_security_review` | Checklist tĩnh trên code dán vào — thiếu validation, guard, rate limit, GraphQL limit, secret cứng, HTML chưa làm sạch, mutation/subscription GraphQL thiếu auth (nhận diện `sanitizeHtml`/`stripHtml`/`escapeHtml`/`SanitizationPipe`/`XssPipe`; review chỉ GraphQL bỏ qua finding header bảo mật) |
@@ -24,7 +24,7 @@ npx -y @galaxy-stack/orbit-mcp
 bunx @galaxy-stack/orbit-mcp
 ```
 
-Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module, vì `import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). Server nằm ở repository riêng [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), xuất bản từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing, build lại bundle `.mcpb` trước khi publish); dòng hiện tại là **0.4.4**.
+Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (trên Node 18–22 entry point được nhận diện bằng cách so `process.argv[1]` với đường dẫn module, vì `import.meta.main` chỉ đảm bảo trên Bun và Node ≥ 24.2). Server nằm ở repository riêng [`galaxy-orbit/orbit-mcp`](https://github.com/galaxy-orbit/orbit-mcp), xuất bản từ `.github/workflows/publish.yml` theo changeset (OIDC trusted publishing, build lại bundle `.mcpb` trước khi publish); dòng hiện tại là **0.4.4** (bề mặt API 12 package — 56.647 ký tự / 667 symbol — và skill đi kèm v1.5.0 được sinh từ đợt phát hành 0.3.2 / 0.2.1 / 0.1.13 / 0.2.0).
 
 ## Kết nối với AI agent
 
@@ -43,7 +43,7 @@ Server không có phụ thuộc runtime, chạy dưới Bun hoặc Node ≥ 18 (
 
 ## Skill đi kèm
 
-`skills/orbit-framework/SKILL.md` (đi kèm package) là skill định nghĩa di động cùng nội dung, cho agent thích skill hơn MCP. Copy vào thư mục skill của agent, hoặc dùng [listing Smithery](https://smithery.ai/skills/galaxy-stack/orbit-framework) (`galaxy-stack/orbit-framework`).
+`skills/orbit-framework/SKILL.md` (đi kèm package, v1.5.0) là skill định nghĩa di động cùng nội dung, cho agent thích skill hơn MCP — gồm API versioning tùy chọn, CQRS `@Saga()` + `ofType()`, nén streaming, `strictModuleBoundaries` và mapped DTO types. Copy vào thư mục skill của agent, hoặc dùng [listing Smithery](https://smithery.ai/skills/galaxy-stack/orbit-framework) (`galaxy-stack/orbit-framework`).
 
 ## Giao thức
 
@@ -52,7 +52,7 @@ Implement MCP `2025-03-26` qua stdio (JSON-RPC 2.0 phân tách dòng): `initiali
 Resource được expose dưới dạng `orbit://knowledge/<id>`; prompt gồm `build_orbit_feature` (tham số `feature`, tùy chọn `storage`), `harden_graphql_api` và `migrate_from_nestjs` (tham số `nest_code`). `prompts/get` thiếu tham số bắt buộc trả JSON-RPC error `-32602` kèm tên tham số thiếu; URI resource hoặc tên prompt không tồn tại cũng trả `-32602`.
 
 ::: info Kiến thức theo phiên bản
-Bề mặt kiến thức được sinh từ các package đã phát hành (ví dụ `orbit-core@0.3.2`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`), nên nó báo hành vi của bản phát hành — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, hoặc `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ là metadata trên 0.1.16 trở về trước). Gọi `orbit_environment` để đối chiếu bản cài với phiên bản được index.
+Bề mặt kiến thức được sinh từ các package đã phát hành (ví dụ `orbit-core@0.3.2`, `orbit-graphql@0.1.17`, `orbit-throttler@0.1.12`, `orbit-cqrs@0.2.0`, `orbit-compression@0.2.0`, `orbit-mapped-types@0.2.0`), nên nó báo hành vi của bản phát hành — như `@Catch` bị bỏ qua trên ≤ 0.2.4 và khớp bằng `instanceof` từ 0.3.0, `@UseGuards()` trên resolver GraphQL chạy từ `orbit-graphql` 0.1.17 (chỉ là metadata trên 0.1.16 trở về trước), API versioning tùy chọn từ `orbit-core` 0.3.2, CQRS saga (`@Saga()` + `ofType()`) từ `orbit-cqrs` 0.2.0, nén streaming (`stream: true`) từ `orbit-compression` 0.2.0, và `IntersectionType` variadic từ `orbit-mapped-types` 0.2.0. Gọi `orbit_environment` để đối chiếu bản cài với phiên bản được index.
 :::
 
 Xem [MCP & Skills cho AI Agents](/vi/guide/ai-agents-mcp) để biết cách cấu hình cho từng agent.
