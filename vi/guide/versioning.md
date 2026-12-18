@@ -73,10 +73,10 @@ app.enableVersioning({
 |---|---|---|---|
 | `type` | `'uri' \| 'header' \| 'media' \| 'custom'` | `'uri'` | Chiến lược tách và khớp phiên bản. |
 | `defaultVersion` | `string \| string[]` | — | Phiên bản áp cho route không khai báo metadata. |
-| `prefix` | `string \| false` | `'v'` | Prefix đoạn URI; `false` đăng ký đoạn số trần (`/1/users`). |
+| `prefix` | `string \| false` | `'v'` | Prefix đoạn URI; `false` (hoặc chuỗi rỗng) đăng ký đoạn số trần (`/1/users`). |
 | `header` | `string` | `'X-API-Version'` | Header được đọc ở chế độ `header`. |
 | `key` | `string` | `'version'` | Tham số media-type được parse ở chế độ `media`. Chấp nhận key kiểu Nest kết thúc bằng `=` (vd. `'v='`). |
-| `extractor` | `(request: Request) => string \| string[] \| null \| undefined` | — | Tách phiên bản request ở chế độ `custom`. |
+| `extractor` | `(request: Request) => string \| string[] \| null \| undefined` | — | Tách phiên bản request ở chế độ `custom`. Extractor ném lỗi được pipeline lỗi xử lý (HTTP 500) thay vì làm sập server. |
 
 **Dạng media-type được chấp nhận**: dạng tham số `application/json; version=2` / `application/json;v=1` (với `key: 'version'` hoặc `key: 'v='`), dạng key trần cũ `;version=2`, và dạng compact `;version2` / `;v1`.
 
@@ -135,7 +135,7 @@ Với URI versioning chúng đăng ký thành `/v1/users` và `/v2/users`; với
 - **URI versioning** chèn đoạn phiên bản trước path controller: controller `users` + `@Version('1')` → `/v1/users`; mảng phiên bản đăng ký một path cho mỗi phiên bản; `VERSION_NEUTRAL` và route không khai báo giữ ở path gốc (`/users`). Phiên bản nằm ngay trong path đã đăng ký nên không có filter phiên bản thêm lúc request.
 - **Header, media-type và custom versioning** giữ một path cho mỗi route; từng candidate được lọc bằng `matchesRequestVersion(requestVersion, routeVersion)`.
 - **Luật khớp request** (header/media/custom): route không khai báo và `VERSION_NEUTRAL` đi qua với mọi phiên bản request (hoặc không có); phiên bản tường minh yêu cầu request có phiên bản khớp (giao nhau với mảng). Nếu request **không** gửi phiên bản, nó không bao giờ fallback về `defaultVersion` — mặc định đã được gắn vào phiên bản hiệu lực của route. Phiên bản không tồn tại/không khớp trả **404**.
-- **Biên URI**: với `defaultVersion: '1'`, controller không khai báo phiên bản được nâng lên `/v1/...` và path trần trả 404 (hành vi NestJS). `VERSION_NEUTRAL` ở lại path gốc — `/neut` trả lời, `/v1/neut` thì không.
+- **Biên URI**: với `defaultVersion: '1'`, controller không khai báo phiên bản được nâng lên `/v1/...` và path trần trả 404 (hành vi NestJS). `VERSION_NEUTRAL` ở lại path gốc — `/neut` trả lời, `/v1/neut` thì không. Phiên bản chuỗi rỗng (`@Version('')`) được coi là không version và đi qua với mọi request; mảng phiên bản rỗng (`@Version([])`) không đăng ký path URI nào (404) và ở chế độ header/media/custom không bao giờ khớp request (404).
 - **Middleware**: `app.use(mw, { forRoutes, exclude })` khớp cả pathname gốc và pathname đã bỏ phiên bản khi URI versioning đang bật, nên `forRoutes(SomeController)` vẫn áp cho `/v1/...`; path đã bỏ chỉ được xét khi pathname gốc khớp một route đã đăng ký.
 - **Thứ tự**: định tuyến resolve path → method → candidate theo thứ tự; candidate đầu tiên khớp cả path và phiên bản sẽ thắng. Fallback cho route tham số, wildcard và `ALL` dùng cùng vị từ phiên bản.
 
@@ -154,7 +154,7 @@ export class HealthController {
 }
 ```
 
-`VERSION_NEUTRAL` là một `Symbol` khớp mọi phiên bản. Với URI versioning route giữ nguyên path gốc không version; với header/media-type/custom nó đi qua dù request có hay không có phiên bản. Mảng có thể trộn phiên bản và phần tử neutral (vd. `['1', VERSION_NEUTRAL]`): route neutral nhận request không có phiên bản, còn khi request có phiên bản thì phải khớp một trong các phần tử tường minh.
+`VERSION_NEUTRAL` là một `Symbol` khớp mọi phiên bản. Với URI versioning route giữ nguyên path gốc không version; với header/media-type/custom, một `VERSION_NEUTRAL` đơn lẻ đi qua dù request có hay không có phiên bản. Trong mảng, phần tử neutral chỉ nhận request **không** có phiên bản, còn khi request có phiên bản thì phải khớp một trong các phần tử tường minh (vd. `['1', VERSION_NEUTRAL]` khớp v1 và request không version; mảng chỉ chứa `VERSION_NEUTRAL` chỉ khớp request không version).
 
 ## VersioningManager độc lập
 

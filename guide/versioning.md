@@ -73,10 +73,10 @@ app.enableVersioning({
 |---|---|---|---|
 | `type` | `'uri' \| 'header' \| 'media' \| 'custom'` | `'uri'` | Strategy used to extract and match versions. |
 | `defaultVersion` | `string \| string[]` | — | Version applied to routes without explicit metadata. |
-| `prefix` | `string \| false` | `'v'` | URI segment prefix; `false` registers bare numeric segments (`/1/users`). |
+| `prefix` | `string \| false` | `'v'` | URI segment prefix; `false` (or an empty string) registers bare numeric segments (`/1/users`). |
 | `header` | `string` | `'X-API-Version'` | Header inspected in `header` mode. |
 | `key` | `string` | `'version'` | Media-type parameter parsed in `media` mode. Nest-style keys ending in `=` (e.g. `'v='`) are accepted. |
-| `extractor` | `(request: Request) => string \| string[] \| null \| undefined` | — | Extract the request version in `custom` mode. |
+| `extractor` | `(request: Request) => string \| string[] \| null \| undefined` | — | Extract the request version in `custom` mode. A throwing extractor is handled by the error pipeline (HTTP 500) instead of crashing the server. |
 
 **Media-type forms accepted**: the parameter form `application/json; version=2` / `application/json;v=1` (with `key: 'version'` or `key: 'v='`), the legacy bare-key form `;version=2`, and the compact form `;version2` / `;v1`.
 
@@ -135,7 +135,7 @@ Under URI versioning these register as `/v1/users` and `/v2/users`; under header
 - **URI versioning** inserts the version segment before the controller path: controller `users` + `@Version('1')` → `/v1/users`; array versions register one path per version; `VERSION_NEUTRAL` and unversioned routes stay at the base path (`/users`). The version is part of the registered path, so there is no extra version filter at request time.
 - **Header, media-type and custom versioning** keep one path per route; each candidate is filtered by `matchesRequestVersion(requestVersion, routeVersion)`.
 - **Request matching rules** (header/media/custom): unversioned routes and `VERSION_NEUTRAL` pass for any request version (or none); an explicit version requires a supplied request version that matches (intersects for arrays). If the request supplies **no** version, it never falls back to `defaultVersion` — the default is already baked into the route's effective version. An unknown or non-matching version returns **404**.
-- **URI edge cases**: with `defaultVersion: '1'`, controllers declared without any version are promoted to `/v1/...` and the plain path returns 404 (NestJS behaviour). `VERSION_NEUTRAL` stays at the base path — `/neut` answers, `/v1/neut` does not.
+- **URI edge cases**: with `defaultVersion: '1'`, controllers declared without any version are promoted to `/v1/...` and the plain path returns 404 (NestJS behaviour). `VERSION_NEUTRAL` stays at the base path — `/neut` answers, `/v1/neut` does not. An empty-string version (`@Version('')`) is treated as unversioned and passes for any request; an empty version array (`@Version([])`) registers no URI paths (404) and, in header/media/custom mode, never matches a request (404).
 - **Middleware**: `app.use(mw, { forRoutes, exclude })` matches both the raw pathname and the version-stripped pathname when URI versioning is active, so `forRoutes(SomeController)` still applies to `/v1/...`; the stripped path is only considered when the raw pathname resolves to a registered route.
 - **Order**: routing resolves path → method → ordered candidates; the first candidate whose path and version match wins. The fallback for param, wildcard and `ALL` routes uses the same version predicate.
 
@@ -154,7 +154,7 @@ export class HealthController {
 }
 ```
 
-`VERSION_NEUTRAL` is a `Symbol` that matches every version. Under URI versioning the route stays unversioned at its base path; under header/media-type/custom versioning it passes whether or not the request supplies a version. An array may mix versions and neutral entries (e.g. `['1', VERSION_NEUTRAL]`): the neutral route accepts requests with no version, while a supplied version must match one of the explicit entries.
+`VERSION_NEUTRAL` is a `Symbol` that matches every version. Under URI versioning the route stays unversioned at its base path; under header/media-type/custom versioning a single `VERSION_NEUTRAL` passes whether or not the request supplies a version. In an array, neutral entries only accept requests **without** a version, while a supplied version must match one of the explicit entries (e.g. `['1', VERSION_NEUTRAL]` matches v1 and unversioned requests; an array containing only `VERSION_NEUTRAL` matches unversioned requests only).
 
 ## Standalone VersioningManager
 
