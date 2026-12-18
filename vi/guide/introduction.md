@@ -49,7 +49,7 @@ class UserController {
 - **Pipeline**: Middleware, Guard, Pipe, Interceptor, Exception Filter (dựa trên Promise, khớp `@Catch(...types)`)
 - **HTTP**: Decorator route/tham số gồm `@HostParam`, `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static asset, CORS, secure header mặc định
 - **Xác thực**: Zod qua `ValidationPipe` / `ZodValidationPipe` và decorator transform; suy dẫn DTO qua `@galaxy-stack/orbit-mapped-types`
-- **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot (async/await, không RxJS)
+- **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot, `@Saga()` + `ofType()` (luồng sự kiện RxJS; bus command/query async/await)
 - **GraphQL**: Schema code-first, DataLoader, subscription, Federation v2
 - **Cơ sở dữ liệu**: Tích hợp Drizzle ORM với mẫu Repository, transaction và migration
 - **Microservices**: 6 transport (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC) triển khai gốc
@@ -89,7 +89,7 @@ Module được compile vào một container DI dùng chung theo mặc định; 
 | GraphQL | ✅ | ✅ |
 | WebSocket | ✅ | ✅ |
 | CLI / MCP | ✅ (CLI chỉ Bun, MCP stdio, skill) | ✅ Nest CLI |
-| CQRS | ✅ (không có saga) | ✅ (@nestjs/cqrs) |
+| CQRS | ✅ (@Saga() + ofType()) | ✅ (@nestjs/cqrs) |
 | Versioning | Manager độc lập (chưa nối router) | ✅ |
 | Phụ thuộc ngoài | Tối thiểu | Nhiều |
 

@@ -99,7 +99,7 @@ await app.listen(3000);
 | Băm mật khẩu | `Bun.password` | bcrypt |
 | Microservices | 6 transport gốc | Thư viện ngoài |
 | Pipeline request | Dựa trên Promise, filter `@Catch(...types)` | Dựa trên RxJS |
-| CQRS | Tích hợp (chưa có saga) | @nestjs/cqrs |
+| CQRS | Tích hợp (`@Saga()` + `ofType()`) | @nestjs/cqrs |
 | AI agent | MCP server + skill | — |
 | Benchmark | [Đo với 9 đối thủ](/vi/guide/benchmark) | — |
 

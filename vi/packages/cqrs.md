@@ -1,9 +1,10 @@
 # @galaxy-stack/orbit-cqrs
 
-CQRS (Command Query Responsibility Segregation) cho Orbit, mô phỏng `@nestjs/cqrs` nhưng dùng async/await thay vì RxJS.
+CQRS (Command Query Responsibility Segregation) cho Orbit, mô phỏng `@nestjs/cqrs`: bus command/query dùng async/await, `EventBus` và saga dựa trên RxJS, cùng khám phá DI tự động.
 
 - Decorator `@CommandHandler()`, `@QueryHandler()`, `@EventsHandler()`
 - `CommandBus`, `QueryBus`, `EventBus` tự động khám phá qua DI
+- `@Saga()` + `ofType()` — luồng sự kiện sống lâu, phát ra command (RxJS)
 - `EventPublisher` + `AggregateRoot` với `apply()`, `getUncommittedEvents()`, `commit()`
 - `UnhandledExceptionBus` để chuyển tiếp lỗi từ bus
 - Module toàn cục `CqrsModule.forRoot()` / `forRootAsync()`
@@ -11,10 +12,10 @@ CQRS (Command Query Responsibility Segregation) cho Orbit, mô phỏng `@nestjs/
 ## Cài đặt
 
 ```bash
-bun add @galaxy-stack/orbit-cqrs @galaxy-stack/orbit-core @galaxy-stack/orbit-common
+bun add @galaxy-stack/orbit-cqrs @galaxy-stack/orbit-core @galaxy-stack/orbit-common rxjs
 ```
 
-Cần nạp `reflect-metadata` một lần khi khởi động (Orbit core tự nạp khi import).
+`rxjs ^7.8.2` là phụ thuộc trực tiếp của `@galaxy-stack/orbit-cqrs` và là nền tảng cho `EventBus`, `ofType()` và luồng `@Saga()`. Cần nạp `reflect-metadata` một lần khi khởi động (Orbit core tự nạp khi import).
 
 ## Bắt đầu nhanh
 
@@ -94,6 +95,7 @@ Handler là provider Orbit thông thường: đăng ký trong module sở hữu 
 | `@CommandHandler(CommandClass, { id? })` | class hoặc method | Định tuyến command của lớp đó tới `execute()` hoặc method được trang trí. |
 | `@QueryHandler(QueryClass, { id? })` | class hoặc method | Định tuyến query tới `execute()` hoặc method được trang trí. |
 | `@EventsHandler(...EventClasses)` | class hoặc method | Gọi `handle(event)` (hoặc method được trang trí) cho mọi lớp sự kiện được liệt kê. |
+| `@Saga()` | method hoặc property | Đánh dấu saga: hàm nhận luồng sự kiện (`Observable<IEvent>`) và trả về `Observable` command. Xem [Saga](#saga). |
 
 ### Handler cấp phương thức
 
@@ -143,6 +145,18 @@ await eventBus.handlerCount(UserCreated);
 
 Handler sự kiện chạy tuần tự và được await theo thứ tự khám phá. Lỗi được chuyển tới `UnhandledExceptionBus` khi có listener; nếu không, lời gọi publish reject (bọc trong `UnhandledEventException`).
 
+`EventBus` cũng là một RxJS `Observable<IEvent>` (`EventBus extends ObservableBus<IEvent>`): mỗi lần `publish()` đẩy sự kiện vào `Subject` nội bộ, nên bạn có thể subscribe thủ công hoặc pipe sự kiện qua các operator như `ofType()`:
+
+```typescript
+import { ofType, EventBus } from '@galaxy-stack/orbit-cqrs';
+
+eventBus.pipe(ofType(UserCreated)).subscribe((event) => {
+  console.log('user created', event.id);
+});
+```
+
+`ofType(...eventClasses)` lọc bằng `instanceof` gốc và thu hẹp kiểu sự kiện, nên kết hợp được với mọi operator RxJS (`map`, `filter`, `mergeMap`, `bufferTime`, …).
+
 ### UnhandledExceptionBus
 
 ```typescript
@@ -151,6 +165,61 @@ const off = unhandled.subscribe((error) => logger.error(error));
 ```
 
 `subscribe(listener)` trả hàm huỷ đăng ký; `hasListeners()` và `publish(error)` cũng có sẵn.
+
+## Saga
+
+Saga lắng nghe luồng sự kiện và biến sự kiện đáng chú ý thành command. Trang trí method hoặc property arrow-function của provider bằng `@Saga()`; host phải là provider singleton (scope mặc định) để subscription sống suốt vòng đời ứng dụng:
+
+```typescript
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { Saga, ofType, type IEvent } from '@galaxy-stack/orbit-cqrs';
+import { Observable, map, filter } from 'rxjs';
+
+@Injectable()
+export class OrderSaga {
+  @Saga()
+  orderCreated = (events$: Observable<IEvent>) =>
+    events$.pipe(
+      ofType(OrderCreated),
+      filter((event) => event.total > 100),
+      map((event) => new RequestApproval(event.orderId))
+    );
+
+  @Saga()
+  orderCancelled(events$: Observable<IEvent>) {
+    return events$.pipe(
+      ofType(OrderCancelled),
+      map((event) => new NotifyCustomer(event.orderId))
+    );
+  }
+}
+
+@Module({
+  imports: [CqrsModule.forRoot()],
+  providers: [OrderStore, RequestApprovalHandler, NotifyCustomerHandler, OrderSaga],
+})
+export class AppModule {}
+```
+
+Cách saga chạy:
+
+- **Khám phá** — saga được tự động khám phá từ provider DI (và từ `CqrsModule.forRoot({ sagas: [...] })`, các entry trong `handlers` mang metadata `@Saga()`, hoặc `eventBus.registerSagas([...])` tường minh). Việc khám phá diễn ra trong `onModuleInit` khi app khởi động và lazily ở lần `publish()` đầu tiên khi bus được resolve thủ công không qua `listen()`.
+- **Luồng sự kiện** — mỗi saga được đăng ký sẽ được gọi với `EventBus` (một `Observable<IEvent>`) và phải trả về `Observable`. Trả về thứ khác sẽ ném `InvalidSagaException`.
+- **Thực thi command** — giá trị truthy do stream trả về được xem là command (giá trị falsy như `null`/`undefined` bị bỏ qua) và được thực thi qua `CommandBus.execute()` theo thứ tự. Kết quả command không được phát lại; hãy dùng `@EventsHandler` / `@Saga()` riêng cho công việc tiếp theo.
+- **Đăng ký** — `eventBus.registerSagas([...])` nhận wrapper kiểu Nest (`{ metatype, instance, isDependencyTreeStatic?() }`), class saga và instance saga. Host đã có sẵn instance được subscribe đồng bộ; host chỉ có class sẽ được resolve qua DI (promise trả về resolve khi đã subscribe xong). `eventBus.registerSaga(fn, context?)` đăng ký trực tiếp một hàm.
+- **Lỗi** — lỗi của stream saga, hoặc lỗi của command do saga phát ra (kể cả command không có handler), được chuyển tới `UnhandledExceptionBus` khi có listener. Không có listener thì lỗi được log và stream saga vẫn được subscribe, nên saga lỗi không bao giờ làm sập việc publish sự kiện. Ngữ nghĩa lỗi của `@EventsHandler` không đổi: không có listener thì `publish()` reject.
+- **Scope** — host saga phải là singleton tĩnh. Host scope request hoặc transient (kể cả provider phụ thuộc gián tiếp vào provider scope REQUEST) ném `UnsupportedSagaScopeException`. Khi khám phá tự động lazily, các host này được log và bỏ qua để phần còn lại của app tiếp tục chạy.
+- **Vòng đời** — `EventBus.onModuleDestroy()` huỷ subscription của mọi luồng saga; `app.close()` dọn saga. Khám phá tự động tắt sau khi shutdown; `registerSaga()` / `registerSagas()` vẫn dùng tường minh được, và `eventBus.reset()` xoá handler/saga đã cache rồi subscribe lại ở lần publish kế tiếp.
+
+Với unit test không có DI, gọi `eventBus.registerSaga(fn)` hoặc `eventBus.registerSagas([new MySaga()])` trực tiếp sau khi khởi tạo bus:
+
+```typescript
+const eventBus = new EventBus(new ExplorerService(undefined, { handlers: [...] }));
+eventBus.registerSagas([new OrderSaga()]);
+await eventBus.publish(new OrderCreated(1, 200));
+```
+
+Lưu ý: command do saga phát ra chạy bất đồng bộ so với lời gọi `publish()` đã kích hoạt nó (`publish()` resolve sau khi handler sự kiện xong, không chờ mọi command của saga). Trong HTTP handler, hãy chờ trạng thái mong đợi khi assert side effect của saga.
 
 ## EventPublisher + AggregateRoot
 
@@ -179,11 +248,11 @@ API `AggregateRoot`: `apply(event)`, `getUncommittedEvents()` (trả bản sao),
 ## Module
 
 ```typescript
-CqrsModule.forRoot({ handlers?: any[], global?: boolean })  // global: true mặc định
+CqrsModule.forRoot({ handlers?: any[], sagas?: any[], global?: boolean })  // global: true mặc định
 CqrsModule.forRootAsync({ imports?, inject?, useFactory, global? })
 ```
 
-Provider được export: `CQRS_MODULE_OPTIONS`, `ExplorerService`, `UnhandledExceptionBus`, `CommandBus`, `QueryBus`, `EventBus`, `EventPublisher`.
+Provider được export: `CQRS_MODULE_OPTIONS`, `ExplorerService`, `UnhandledExceptionBus`, `CommandBus`, `QueryBus`, `EventBus`, `EventPublisher`. Export công khai còn có `ObservableBus`, `ofType`, `Saga`, `getSagaMetadata`, `SAGA_METADATA`, `ISaga`, `InvalidSagaException` và `UnsupportedSagaScopeException`.
 
 ## Ghi chú chuyển từ NestJS
 
@@ -192,11 +261,20 @@ Provider được export: `CQRS_MODULE_OPTIONS`, `ExplorerService`, `UnhandledEx
 | `@nestjs/cqrs` | `@galaxy-stack/orbit-cqrs` |
 | `CommandBus.execute` trả `Observable` | trả `Promise` (dùng `await`) |
 | `ModuleRef` resolve DI | `Container` của Orbit (tự inject) |
-| Saga (`@Saga()`) | Không có — ghép sự kiện bằng `EventBus` / `EventPublisher` |
+| `@Saga()` + `ofType()` | Có sẵn — cùng decorator và operator RxJS; instance host resolve từ DI của Orbit |
+| `EventBus` là RxJS `Observable` | Có sẵn — `EventBus extends ObservableBus<IEvent>` |
 | `EventPublisher` với RxJS `Subject` | Chỉ dispatch async trong tiến trình |
-| `UnhandledExceptionBus` | Dựa trên listener `subscribe()` / `publish()` |
+| `UnhandledExceptionBus` payload `{ cause, exception }` | Listener nhận chính `Error` (`subscribe()` / `publish()`) |
+| Ngoại lệ host saga scope request | `UnsupportedSagaScopeException` (phát hiện scope REQUEST gián tiếp qua DI của Orbit) |
 
 Aggregate root không kế thừa mixin riêng của Nest; dùng `EventPublisher.mergeObjectContext()` / `mergeClassContext()` như trên.
+
+Khác biệt với saga của NestJS cần lưu ý:
+
+- `EventBus.publish()` dispatch handler `@EventsHandler` và await chúng trước khi resolve, còn việc thực thi command của saga là bất đồng bộ. Publisher mặc định của NestJS phát vào subject đồng bộ; Orbit làm cả hai.
+- Lỗi command của saga được báo một lần (CommandBus và EventBus dùng chung `UnhandledExceptionBus` và event bus chống trùng).
+- Không có tùy chọn `rethrowUnhandled`: lỗi chưa xử lý luôn được chuyển tiếp khi có listener và được log nếu không.
+- Host saga được resolve sớm trong lúc khám phá (`onModuleInit`), và mỗi method được trang trí chỉ được subscribe một lần cho mỗi instance host.
 
 ## Xuất khẩu
 
@@ -213,6 +291,11 @@ export {
   CommandHandler,
   QueryHandler,
   EventsHandler,
+  Saga,
+  getSagaMetadata,
+  SAGA_METADATA,
+  ObservableBus,
+  ofType,
   CqrsError,
   CommandHandlerNotFoundException,
   QueryHandlerNotFoundException,
@@ -220,7 +303,10 @@ export {
   InvalidCommandHandlerException,
   InvalidQueryHandlerException,
   InvalidEventHandlerException,
+  InvalidSagaException,
+  UnsupportedSagaScopeException,
   CQRS_MODULE_OPTIONS,
+  type ISaga,
   type ICommand,
   type IQuery,
   type IEvent,

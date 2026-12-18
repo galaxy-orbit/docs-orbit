@@ -99,7 +99,7 @@ await app.listen(3000);
 | Password Hashing | `Bun.password` | bcrypt |
 | Microservices | 6 native transports | External libs |
 | Request pipeline | Promise-based, `@Catch(...types)` filters | RxJS-based |
-| CQRS | Built in (no sagas yet) | @nestjs/cqrs |
+| CQRS | Built in (`@Saga()` + `ofType()`) | @nestjs/cqrs |
 | AI agents | MCP server + skill | — |
 | Benchmarks | [Measured vs 9 alternatives](/guide/benchmark) | — |
 

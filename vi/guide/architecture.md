@@ -35,7 +35,7 @@ Metadata decorator của TypeScript cần `experimentalDecorators` và `emitDeco
 | `@galaxy-stack/orbit-validation` | 0.1.12 | Pipe xác thực Zod và decorator transform |
 | `@galaxy-stack/orbit-platform-bun` | 0.1.12 | `BunAdapter` — adapter `Bun.serve` mức thấp |
 | `@galaxy-stack/orbit-mapped-types` | 0.2.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` (dạng variadic + mảng) với kế thừa metadata/initializer |
-| `@galaxy-stack/orbit-cqrs` | 0.2.0 | Command/Query/Event bus, `EventPublisher`, `AggregateRoot` (async/await, không RxJS) |
+| `@galaxy-stack/orbit-cqrs` | 0.2.0 | Command/Query/Event bus, `EventPublisher`, `AggregateRoot`, `@Saga()` + `ofType()` (`EventBus` dựa trên RxJS; bus command/query vẫn async/await) |
 
 ### Dữ liệu & nhắn tin
 
@@ -139,7 +139,7 @@ Phần lớn được ghi trong ROADMAP của repo packages (`packages/ROADMAP.m
 
 - **Ranh giới module là kiểm tra tùy chọn, không phải viết lại container** — mặc định provider của mọi module vẫn nằm trong một container dùng chung (một instance mỗi token, chia sẻ giữa các module như lưu ý shared-instance của NestJS), nên provider nào cũng resolvable từ mọi nơi. Truyền `OrbitFactory.create(AppModule, { strictModuleBoundaries: true })` để bootstrap fail với `ModuleBoundaryError` khi provider/controller inject token không khai báo cục bộ, không được import export, không do module toàn cục cung cấp, không phải token framework, và không phải `@Optional()`. Re-export cả module trong `exports` vẫn chưa được hỗ trợ. Xem [Ranh giới Module](/vi/guide/modules#ranh-gioi-module).
 - **Versioning API độc lập** — `VersioningManager`, `versioningManager`, `@Version()`, `VERSION_NEUTRAL` và `VERSION_METADATA` có sẵn, nhưng chưa có `app.enableVersioning()` và router chưa tự tách/khớp version. Hãy nối trong middleware/guard nếu cần.
-- **Chưa có CQRS saga** — `@galaxy-stack/orbit-cqrs` có bus, event publisher, aggregate root nhưng chưa có `@Saga()`; hãy ghép event handler hoặc dùng package queue.
+- **CQRS là package duy nhất dùng RxJS** — `@galaxy-stack/orbit-cqrs` 0.2.0 có `@Saga()` và `ofType()` (phụ thuộc `rxjs ^7.8.2`): saga được khám phá từ provider DI singleton, nhận `EventBus` dưới dạng `Observable<IEvent>`, và giá trị truthy phát ra được thực thi qua `CommandBus.execute()` theo thứ tự. Command chạy bất đồng bộ so với `publish()`; lỗi saga/command được chuyển tới `UnhandledExceptionBus` khi có listener và được log nếu không. Host saga scope request/transient ném `UnsupportedSagaScopeException`; bus command/query vẫn dùng Promise. Xem [CQRS](/vi/packages/cqrs#saga).
 - **Nén HTTP là tùy chọn và nén toàn bộ body** — core không bật mặc định; hãy thêm `createCompressionMiddleware()` từ `@galaxy-stack/orbit-compression` bằng `app.use()` (br/gzip/deflate, threshold, Vary). Middleware đệm phản hồi trước khi nén nên không có nén streaming cho phản hồi rất lớn (dùng `CompressionStream` trong middleware tùy chỉnh); xem [Nén](/vi/packages/compression).
 - **`forwardRef()` chỉ cho imports của module** — phụ thuộc vòng tròn giữa provider trong constructor báo `Circular dependency detected: A -> B -> A`.
 - **Pipe inline theo tham số cần tên trường trước** — decorator tham số nhận `(data?, ...pipes)`, nên viết `@Body('field', pipe)` hoặc dùng `@UsePipes(...)` thay vì `@Body(pipe)`.

@@ -181,6 +181,37 @@ const CreateUserSchema = z.object({
 type CreateUserDto = z.infer<typeof CreateUserSchema>;
 ```
 
+### CQRS (saga NestJS → @galaxy-stack/orbit-cqrs)
+
+CQRS của Orbit 0.2.0 có sẵn saga và luồng sự kiện RxJS, nên code CQRS của NestJS giữ nguyên dạng:
+
+```typescript
+// Trước (NestJS)
+import { Injectable } from '@nestjs/common';
+import { Saga, ofType, IEvent } from '@nestjs/cqrs';
+import { Observable, map } from 'rxjs';
+
+@Injectable()
+export class OrderSaga {
+  @Saga()
+  orderCreated = (events$: Observable<IEvent>) =>
+    events$.pipe(ofType(OrderCreated), map((e) => new RequestApproval(e.orderId)));
+}
+
+// Sau (Orbit) — cùng decorator và operator
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { Saga, ofType, type IEvent } from '@galaxy-stack/orbit-cqrs';
+import { Observable, map } from 'rxjs';
+```
+
+Thay đổi cần áp dụng:
+
+- Đăng ký class saga làm provider trong module import `CqrsModule.forRoot()` (hoặc truyền trong `CqrsModule.forRoot({ sagas: [...] })`); nó phải là singleton (scope mặc định) — host scope request/transient ném `UnsupportedSagaScopeException`.
+- `CommandBus.execute()` / `QueryBus.execute()` trả `Promise` — thêm `await`.
+- `EventBus` vẫn await được (`await eventBus.publish(event)`) và cũng là RxJS `Observable<IEvent>`; `publish()` await handler `@EventsHandler` trước khi resolve, còn command do saga phát ra chạy bất đồng bộ.
+- Listener của `UnhandledExceptionBus` nhận chính `Error` (không bọc `{ cause, exception }`); không có listener thì lỗi saga/command được log và `publish()` vẫn reject với lỗi của handler.
+- `rxjs ^7.8.2` được cài làm phụ thuộc trực tiếp của `@galaxy-stack/orbit-cqrs`.
+
 ### Bootstrap
 
 ```typescript
@@ -234,6 +265,7 @@ const app = await BunFactory.create(AppModule);
 - Tiêm phụ thuộc
 - Guards, Pipes, Interceptors
 - Bộ lọc ngoại lệ
+- CQRS (`@CommandHandler`, `@QueryHandler`, `@EventsHandler`, `@Saga()` + `ofType()`, bus, `EventPublisher`/`AggregateRoot`)
 - GraphQL resolvers
 - Không có tích hợp sẵn cho microservice/WebSocket/schedule/health-check vào HTTP app của `OrbitFactory` — dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`, và `WebSocketsModule`, `ScheduleModule`, `TerminusModule` riêng
 
@@ -247,5 +279,4 @@ const app = await BunFactory.create(AppModule);
 ### Không được hỗ trợ
 - Nest CLI schematics (dùng `orbit generate` của Orbit CLI chỉ chạy Bun)
 - Nest DevTools (dùng `@galaxy-stack/orbit-devtools`)
-- Saga của `@nestjs/cqrs` (CQRS của Orbit có bus, event publisher, aggregate root nhưng chưa có `@Saga()`)
 - Đóng gói module là tùy chọn (`strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap; mặc định vẫn một container dùng chung) và versioning API tự động (`VersioningManager` độc lập)

@@ -35,7 +35,7 @@ TypeScript decorator metadata requires `experimentalDecorators` and `emitDecorat
 | `@galaxy-stack/orbit-validation` | 0.1.12 | Zod validation pipes and transform decorators |
 | `@galaxy-stack/orbit-platform-bun` | 0.1.12 | `BunAdapter` — the low-level `Bun.serve` adapter |
 | `@galaxy-stack/orbit-mapped-types` | 0.2.0 | `PartialType`, `PickType`, `OmitType`, `IntersectionType` (variadic + array forms) with metadata/initializer inheritance |
-| `@galaxy-stack/orbit-cqrs` | 0.2.0 | Command/Query/Event buses, `EventPublisher`, `AggregateRoot` (async/await, no RxJS) |
+| `@galaxy-stack/orbit-cqrs` | 0.2.0 | Command/Query/Event buses, `EventPublisher`, `AggregateRoot`, `@Saga()` + `ofType()` (RxJS-backed `EventBus`; command/query buses stay async/await) |
 
 ### Data & messaging
 
@@ -139,7 +139,7 @@ Most of these are tracked in the packages repo ROADMAP (`packages/ROADMAP.md`, "
 
 - **Module boundaries are opt-in validation, not a rewritten container** — by default every module's providers are registered in one shared container (one instance per token, shared across modules like NestJS's shared-instance caveat), so a provider is resolvable from anywhere. Pass `OrbitFactory.create(AppModule, { strictModuleBoundaries: true })` to fail bootstrap with a `ModuleBoundaryError` when a provider/controller injects a token that is not declared locally, exported by its imports, provided by a global module, a framework token, or `@Optional()`. Re-exporting a whole module in `exports` is still not supported. See [Module boundaries](/guide/modules#module-boundaries).
 - **API versioning is standalone** — `VersioningManager`, `versioningManager`, `@Version()`, `VERSION_NEUTRAL` and `VERSION_METADATA` exist, but there is no `app.enableVersioning()` and the router does not strip/match versions automatically. Wire it in middleware/guards if you need it.
-- **No CQRS sagas** — `@galaxy-stack/orbit-cqrs` has buses, event publisher and aggregate roots, but no `@Saga()`; compose event handlers or use the queue package.
+- **CQRS is the one RxJS-backed package** — `@galaxy-stack/orbit-cqrs` 0.2.0 includes `@Saga()` and `ofType()` (`rxjs ^7.8.2` dependency): sagas are discovered from singleton DI providers, receive the `EventBus` as an `Observable<IEvent>`, and truthy emitted values are executed through `CommandBus.execute()` in order. Commands run asynchronously relative to `publish()`; saga/command errors go to `UnhandledExceptionBus` when it has listeners and are logged otherwise. Request/transient-scoped saga hosts throw `UnsupportedSagaScopeException`; command/query buses stay promise-based. See [CQRS](/packages/cqrs#sagas).
 - **HTTP compression is opt-in and whole-body** — core does not enable it by default; add `createCompressionMiddleware()` from `@galaxy-stack/orbit-compression` with `app.use()` (br/gzip/deflate, threshold, Vary). The middleware buffers the response before compressing, so there is no streaming compression for very large responses (use `CompressionStream` in a custom middleware); see [Compression](/packages/compression).
 - **`forwardRef()` only for module imports** — constructor-level circular provider dependencies throw `Circular dependency detected: A -> B -> A`.
 - **Inline parameter pipes require a field name first** — parameter decorators take `(data?, ...pipes)`, so write `@Body('field', pipe)` or `@UsePipes(...)` instead of `@Body(pipe)`.

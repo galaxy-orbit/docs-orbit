@@ -49,7 +49,7 @@ class UserController {
 - **Pipeline**: Middleware, Guards, Pipes, Interceptors, Exception Filters (Promise-based, `@Catch(...types)` matching)
 - **HTTP**: Route/param decorators incl. `@HostParam`, `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static assets, CORS, secure headers by default
 - **Validation**: Zod via `ValidationPipe` / `ZodValidationPipe` and transform decorators; DTO derivation via `@galaxy-stack/orbit-mapped-types`
-- **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot (async/await, no RxJS)
+- **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot, `@Saga()` + `ofType()` (RxJS event stream; command/query buses async/await)
 - **GraphQL**: Code-first schema, DataLoader, subscriptions, Federation v2
 - **Database**: Drizzle ORM integration with Repository pattern, transactions and migrations
 - **Microservices**: 6 transports (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC) implemented natively
@@ -89,7 +89,7 @@ Modules are compiled into a single shared DI container by default; controllers a
 | GraphQL | ✅ | ✅ |
 | WebSocket | ✅ | ✅ |
 | CLI / MCP | ✅ (Bun-only CLI, stdio MCP, skills) | ✅ Nest CLI |
-| CQRS | ✅ (no sagas) | ✅ (@nestjs/cqrs) |
+| CQRS | ✅ (@Saga() + ofType()) | ✅ (@nestjs/cqrs) |
 | Versioning | Standalone manager (not wired to router yet) | ✅ |
 | External Dependencies | Minimal | Many |
 

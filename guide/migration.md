@@ -181,6 +181,37 @@ const CreateUserSchema = z.object({
 type CreateUserDto = z.infer<typeof CreateUserSchema>;
 ```
 
+### CQRS (NestJS sagas → @galaxy-stack/orbit-cqrs)
+
+Orbit CQRS 0.2.0 includes sagas and the RxJS event stream, so NestJS CQRS code keeps its shape:
+
+```typescript
+// Before (NestJS)
+import { Injectable } from '@nestjs/common';
+import { Saga, ofType, IEvent } from '@nestjs/cqrs';
+import { Observable, map } from 'rxjs';
+
+@Injectable()
+export class OrderSaga {
+  @Saga()
+  orderCreated = (events$: Observable<IEvent>) =>
+    events$.pipe(ofType(OrderCreated), map((e) => new RequestApproval(e.orderId)));
+}
+
+// After (Orbit) — same decorator and operator
+import { Injectable } from '@galaxy-stack/orbit-core';
+import { Saga, ofType, type IEvent } from '@galaxy-stack/orbit-cqrs';
+import { Observable, map } from 'rxjs';
+```
+
+Changes to apply:
+
+- Register the saga class as a provider in the module that imports `CqrsModule.forRoot()` (or pass it in `CqrsModule.forRoot({ sagas: [...] })`); it must be a singleton (default scope) — request/transient hosts throw `UnsupportedSagaScopeException`.
+- `CommandBus.execute()` / `QueryBus.execute()` return a `Promise` — add `await`.
+- `EventBus` is still awaitable (`await eventBus.publish(event)`) and also an RxJS `Observable<IEvent>`; `publish()` awaits `@EventsHandler` handlers before resolving, while commands emitted by sagas run asynchronously.
+- `UnhandledExceptionBus` listeners receive the `Error` itself (no `{ cause, exception }` wrapper); without listeners, saga/command errors are logged and `publish()` still rejects for handler failures.
+- `rxjs ^7.8.2` is installed as a direct dependency of `@galaxy-stack/orbit-cqrs`.
+
 ### Bootstrap
 
 ```typescript
@@ -234,6 +265,7 @@ const app = await BunFactory.create(AppModule);
 - Dependency injection
 - Guards, Pipes, Interceptors
 - Exception filters
+- CQRS (`@CommandHandler`, `@QueryHandler`, `@EventsHandler`, `@Saga()` + `ofType()`, buses, `EventPublisher`/`AggregateRoot`)
 - GraphQL resolvers
 - Microservices are not wired into the `OrbitFactory` HTTP app — use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`, and `WebSocketsModule`, `ScheduleModule`, `TerminusModule` directly
 
@@ -247,5 +279,4 @@ const app = await BunFactory.create(AppModule);
 ### Not Supported
 - Nest CLI schematics (use `orbit generate` from the Bun-only Orbit CLI)
 - Nest DevTools (use `@galaxy-stack/orbit-devtools`)
-- `@nestjs/cqrs` sagas (Orbit CQRS has buses, event publisher and aggregate roots, no `@Saga()`)
 - Module encapsulation is opt-in (`strictModuleBoundaries: true` validates imports/exports at bootstrap; the default keeps one shared container) and automatic API versioning (`VersioningManager` is standalone)
