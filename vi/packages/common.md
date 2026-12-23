@@ -28,15 +28,23 @@ import {
   BadGatewayException,
   ServiceUnavailableException,
   GatewayTimeoutException,
+  RequestTimeoutException,
+  PreconditionFailedException,
+  ImATeapotException,
+  MisdirectedException,
+  LockedException,
+  FailedDependencyException,
+  HttpVersionNotSupportedException,
   HttpException,
 } from '@galaxy-stack/orbit-common';
+import { HttpStatus } from '@galaxy-stack/orbit-common';
 
 throw new NotFoundException('Không tìm thấy người dùng');
 throw new BadRequestException('Dữ liệu không hợp lệ');
 throw new UnauthorizedException();
 ```
 
-Tất cả mở rộng `HttpException` (status code + body JSON); `HttpException` cũng được re-export từ core.
+Tất cả mở rộng `HttpException` (status code + body JSON) và cũng được re-export từ `@galaxy-stack/orbit-core`. `HttpStatus` là enum mã trạng thái tương thích NestJS (vd. `HttpStatus.OK`, `HttpStatus.CREATED`, `HttpStatus.I_AM_A_TEAPOT`), import được từ cả hai package. `IntrinsicException` đánh dấu lỗi tầng ứng dụng mà filter mặc định không log.
 
 ## Pipe tích hợp
 
@@ -63,7 +71,7 @@ create(@Body('name', TrimPipe) name: string) {
 }
 ```
 
-Decorator tham số nhận `(data?, ...pipes)`; truyền tên trường (hoặc `undefined`) trước pipe inline. Muốn xác thực cả body dùng `@UsePipes(new ZodValidationPipe(schema, 'body'))` (xem [Xác thực](/vi/guide/validation)).
+Decorator tham số hỗ trợ dạng viết tắt NestJS v12: tên trường (`@Body('name', TrimPipe)`), pipe đầu tiên (`@Body(new ZodValidationPipe(schema))`), nhiều pipe, hoặc túi options (`@Body({ pipes, schema })`). Dạng tường minh `(data?, ...pipes)` vẫn hoạt động. Muốn xác thực cả body dùng `@UsePipes(new ZodValidationPipe(schema, 'body'))` (xem [Xác thực](/vi/guide/validation)).
 
 ## Tải lên tệp
 
@@ -80,11 +88,13 @@ upload(@UploadedFile() file: File) {
 ## Decorator được core re-export
 
 - `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, `Head`, `All`, `HttpCode`, `Header`, `Redirect`, `Render`
-- `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `SetMetadata`, `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`
+- `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `SetMetadata`, `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`, `applyDecorators`, `mixin`
 - `Param`, `Query`, `Body`, `Headers`, `Req`, `Request`, `Res`, `Response`, `Ip`, `Session`, `HostParam`, `UploadedFile`, `UploadedFiles`, `createParamDecorator`, `getParamMetadata`, `getRouteParamMetadata`
 - `Transform`, `Trim`, `ToInt`, `ToFloat`, `ToNumber`, `ToBoolean`, `ToDate`, `ToLowerCase`, `ToUpperCase`, `ToArray`, `DefaultValue`, `applyTransforms`
 - `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL`
 - Token: `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `APP_ENHANCER_TOKENS`, `CACHE_MANAGER`, `REQUEST`
+- `HttpStatus`, các lớp exception ở trên, `forwardRef`/`isForwardReference` (cùng shape với core; import `forwardRef` từ core là chuẩn)
+- `applyDecorators(...decorators)` gộp decorator class/method/property/parameter thành một (tôn trọng replacement); `mixin(Class)` gắn `@Injectable()` và đặt tên duy nhất cho class dùng trong factory module động
 
 Ví dụ `SetMetadata` + `Reflector`:
 
@@ -151,13 +161,16 @@ interface OrbitInterceptor<T = any, R = any> {
 ## Xuất khẩu
 
 ```typescript
-// Ngoại lệ
+// Ngoại lệ & mã trạng thái
 export {
-  HttpException, BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException,
+  HttpException, HttpStatus, IntrinsicException,
+  BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException,
   MethodNotAllowedException, NotAcceptableException, ConflictException, GoneException,
   PayloadTooLargeException, UnsupportedMediaTypeException, UnprocessableEntityException,
   InternalServerErrorException, NotImplementedException, BadGatewayException,
   ServiceUnavailableException, GatewayTimeoutException,
+  RequestTimeoutException, PreconditionFailedException, ImATeapotException, MisdirectedException,
+  LockedException, FailedDependencyException, HttpVersionNotSupportedException,
 };
 
 // Pipe
@@ -182,7 +195,7 @@ export {
 // Token & helper
 export {
   APP_GUARD, APP_PIPE, APP_INTERCEPTOR, APP_FILTER, APP_ENHANCER_TOKENS, CACHE_MANAGER, REQUEST,
-  isAppEnhancerToken, getMetadata, SetMetadata,
+  isAppEnhancerToken, getMetadata, SetMetadata, applyDecorators, mixin,
   buildSecureHeaders, applySecureHeaderRecord, withSecureHeaders,
   Scope, Type, InjectionToken,
 };

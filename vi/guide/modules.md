@@ -50,7 +50,7 @@ export class UserModule {}
 export class PostModule {}
 ```
 
-`ModuleScanner` đăng ký tất cả provider/controller của mọi module vào cùng một container và **không** cô lập provider theo module — `exports` chủ yếu đánh dấu provider công khai (và phục vụ module toàn cục). Re-export cả module (`exports: [CommonModule]`) **không** được hỗ trợ; hãy export từng provider (`exports: [CommonService]`).
+`ModuleScanner` đăng ký tất cả provider/controller của mọi module vào cùng một container và **không** cô lập provider theo module — `exports` đánh dấu provider công khai (và phục vụ module toàn cục, kiểm tra ranh giới strict và đồ thị devtools). Một module cũng có thể nằm trong `exports` để **re-export** mọi thứ nó export; xem [Re-export Module](#re-export-module).
 
 ## Module gốc
 
@@ -149,15 +149,31 @@ export class AppModule {}
 
 ## Re-export Module
 
-Scanner không hỗ trợ re-export module đã import; hãy export provider của nó:
+Phần tử trong `exports` có thể là **class module** chứ không chỉ token provider. Liệt kê một module đã import sẽ re-export các provider được export của nó một cách bắc cầu (transitive), nên module dùng `CoreModule` có thể inject mọi thứ `CommonModule` export mà không cần tự import `CommonModule`:
 
 ```typescript
 @Module({
+  providers: [CommonService],
+  exports: [CommonService],
+})
+export class CommonModule {}
+
+@Module({
   imports: [CommonModule],
-  exports: [CommonService], // không phải exports: [CommonModule]
+  exports: [CommonModule], // re-export CommonService bắc cầu
 })
 export class CoreModule {}
+
+@Module({
+  imports: [CoreModule],
+  controllers: [UsersController], // giờ có thể inject CommonService
+})
+export class UsersModule {}
 ```
+
+- Re-export được resolve qua chuỗi import, nên `A exports B`, `B exports C` làm provider được export của `C` hiển thị với module import `A`.
+- Với `strictModuleBoundaries: true`, provider được phép inject token được export bởi module re-export giống như export từ `imports` trực tiếp; provider riêng tư (không export) của module được re-export vẫn là riêng tư.
+- Re-export không đổi container runtime dùng chung: `exports` vẫn là metadata hiển thị (dùng cho kiểm tra ranh giới và global module), và mỗi token vẫn giữ một instance dùng chung.
 
 ## Tham chiếu xuôi
 
@@ -172,7 +188,7 @@ import { forwardRef } from '@galaxy-stack/orbit-core';
 export class UserModule {}
 ```
 
-`forwardRef()` chỉ được `ModuleScanner` xử lý trong `imports`. Với phụ thuộc vòng tròn giữa các provider (constructor), container không hỗ trợ `forwardRef` — hãy tách logic hoặc dùng factory/setter để phá vòng.
+`forwardRef()` được `ModuleScanner` xử lý trong `imports` và được container DI xử lý cho **phụ thuộc vòng tròn giữa provider** — trang trí tham số constructor bằng `@Inject(forwardRef(() => OtherService))` (xem [Phụ thuộc vòng tròn](/vi/guide/dependency-injection#phu-thuoc-vong-tron)). Vòng lặp thực sự không thể giải quyết vẫn ném `Circular dependency detected: A -> B -> A`.
 
 ## Ranh giới Module
 
@@ -215,5 +231,5 @@ Lưu ý thiết kế:
 
 - **Mặc định vẫn phẳng.** Không bật option thì inject chéo module vẫn hoạt động y như trước — không phá ứng dụng hay thư viện hiện có dựa vào provider dùng chung mà không khai báo `exports`.
 - **Kiểm tra là bước lúc bootstrap, không phải sandbox runtime.** Container vẫn resolve mọi token đã đăng ký; chế độ strict bắt phụ thuộc chéo module ngoài ý muốn ngay khi compile module graph.
-- Phần tử `exports` là **module** vẫn bị bỏ qua (chỉ token provider mới có ý nghĩa; hãy re-export provider).
+- Phần tử `exports` là **module** sẽ re-export các provider được export của module đó (bắc cầu); provider riêng tư (không export) không bao giờ trở nên hiển thị qua re-export.
 - Provider của module toàn cục được đăng ký toàn ứng dụng, trước các module thường.

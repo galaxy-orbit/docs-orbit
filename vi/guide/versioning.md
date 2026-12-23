@@ -3,7 +3,7 @@
 Orbit triển khai **API versioning tương thích NestJS** cho route HTTP: bật trên ứng dụng bằng `app.enableVersioning()`, rồi khai báo phiên bản trên controller (`@Controller({ version })` / `@Version()` cấp class) hoặc từng handler (`@Version()`). Router tự đăng ký và khớp route theo phiên bản — hỗ trợ chiến lược URI, header, media type và custom.
 
 ::: info Phiên bản package và phiên bản API
-Trang này nói về **phiên bản API** cho các route HTTP của bạn. Số phiên bản của chính các package Orbit (vd. `@galaxy-stack/orbit-core 0.3.2`) theo luồng phát hành changeset mô tả ở [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) — mỗi package được version trong monorepo và xuất bản từ repository riêng `galaxy-orbit/orbit-<name>`.
+Trang này nói về **phiên bản API** cho các route HTTP của bạn. Số phiên bản của chính các package Orbit (vd. `@galaxy-stack/orbit-core 0.4.1`) theo luồng phát hành changeset mô tả ở [Phát hành & xuất bản](/vi/guide/architecture#phat-hanh-xuat-ban) — mỗi package được version trong monorepo và xuất bản từ repository riêng `galaxy-orbit/orbit-<name>`.
 :::
 
 ## Bắt đầu nhanh
@@ -136,8 +136,43 @@ Với URI versioning chúng đăng ký thành `/v1/users` và `/v2/users`; với
 - **Header, media-type và custom versioning** giữ một path cho mỗi route; từng candidate được lọc bằng `matchesRequestVersion(requestVersion, routeVersion)`.
 - **Luật khớp request** (header/media/custom): route không khai báo và `VERSION_NEUTRAL` đi qua với mọi phiên bản request (hoặc không có); phiên bản tường minh yêu cầu request có phiên bản khớp (giao nhau với mảng). Nếu request **không** gửi phiên bản, nó không bao giờ fallback về `defaultVersion` — mặc định đã được gắn vào phiên bản hiệu lực của route. Phiên bản không tồn tại/không khớp trả **404**.
 - **Biên URI**: với `defaultVersion: '1'`, controller không khai báo phiên bản được nâng lên `/v1/...` và path trần trả 404 (hành vi NestJS). `VERSION_NEUTRAL` ở lại path gốc — `/neut` trả lời, `/v1/neut` thì không. Phiên bản chuỗi rỗng (`@Version('')`) được coi là không version và đi qua với mọi request; mảng phiên bản rỗng (`@Version([])`) không đăng ký path URI nào (404) và ở chế độ header/media/custom không bao giờ khớp request (404).
-- **Middleware**: `app.use(mw, { forRoutes, exclude })` khớp cả pathname gốc và pathname đã bỏ phiên bản khi URI versioning đang bật, nên `forRoutes(SomeController)` vẫn áp cho `/v1/...`; path đã bỏ chỉ được xét khi pathname gốc khớp một route đã đăng ký.
-- **Thứ tự**: định tuyến resolve path → method → candidate theo thứ tự; candidate đầu tiên khớp cả path và phiên bản sẽ thắng. Fallback cho route tham số, wildcard và `ALL` dùng cùng vị từ phiên bản.
+- **Middleware**: `app.use(mw, { forRoutes, exclude })` khớp cả pathname gốc và pathname đã bỏ phiên bản khi URI versioning đang bật, nên `forRoutes(SomeController)` vẫn áp cho `/v1/...`; path đã bỏ chỉ được xét khi pathname gốc khớp một route đã đăng ký. Dưới global prefix, mẫu khai báo theo path controller (`/users`) cũng khớp `/api/users`, còn mẫu ghi kèm prefix khớp path gốc.
+- **Thứ tự**: định tuyến resolve path → method → candidate theo thứ tự; candidate đầu tiên khớp path, phiên bản và (khi route có ràng buộc host) `Host` sẽ thắng. Fallback cho route tham số, wildcard và `ALL` dùng cùng vị từ phiên bản và host. Xem [Định tuyến theo Host](/vi/guide/controllers#host-based-routing).
+
+## Global Prefix
+
+Gắn mọi route dưới một tiền tố đường dẫn toàn cục bằng `app.setGlobalPrefix(prefix, options?)`. Lời gọi có thể chain (trả về application) và kết hợp với API versioning:
+
+```typescript
+const app = await OrbitFactory.create(AppModule);
+app
+  .setGlobalPrefix('api')
+  .enableVersioning(); // /api/v1/users, /api/v2/users
+await app.listen(3000);
+```
+
+Thứ tự ghép route theo NestJS: **global prefix → tiền tố phiên bản URI → path controller → path method**. `@Controller('users')` + `@Get(':id')` với `setGlobalPrefix('api')` và URI version `'1'` được phục vụ tại `/api/v1/users/:id`. Prefix được chuẩn hóa: thêm `/` đầu khi thiếu và bỏ `/` cuối, nên `'api'`, `'/api'` và `'api/'` tương đương.
+
+### Loại trừ Route
+
+`options.exclude` giữ các route được chọn ở path không có prefix. Phần tử là chuỗi path hoặc object `{ path, method }`:
+
+```typescript
+import { RequestMethod } from '@galaxy-stack/orbit-core';
+
+app.setGlobalPrefix('api', {
+  exclude: [
+    'health',                                              // GET /health và mọi method trên path đó
+    { path: 'metrics', method: RequestMethod.GET },        // chỉ GET /metrics
+    { path: 'webhooks', method: 'POST' },                  // method dạng chuỗi cũng được
+  ],
+});
+```
+
+- Chuỗi thuần loại trừ mọi method trên path đó; `{ path, method }` chỉ loại trừ method đó (tên method dạng chuỗi hoặc giá trị `RequestMethod`; mảng hoặc `RequestMethod.ALL` loại trừ mọi method).
+- Path loại trừ được khớp **không** gồm global prefix và **không** gồm tiền tố phiên bản URI, giống NestJS: ghi path controller đúng như bạn khai báo. Khi URI versioning bật, loại trừ `'health'` trên route `@Controller('health')` có version giữ route ở `/v1/health` (tiền tố phiên bản vẫn áp, bỏ global prefix); route health không version ở lại `/health`.
+- `getRoutes()` và middleware `forRoutes`/`exclude` phản ánh prefix: path route do `getRoutes()` trả về bao gồm global prefix, nên devtools, khớp middleware và liệt kê route khớp với thứ thực sự được phục vụ. Hãy gọi `setGlobalPrefix()` trước `listen()` — nó áp lại prefix cho mọi route đã đăng ký và dựng lại route index (route thêm sau qua `setRoutes()` cũng được gắn prefix, dùng path gốc đã khai báo của route).
+- Truy vấn cho tooling: `getGlobalPrefix()` trả prefix (`''` khi chưa đặt) và `getGlobalPrefixOptions()` trả `{ exclude?: [...] }` (object rỗng khi chưa đặt). `createDocument` và `setup(..., { useGlobalPrefix: true })` của Swagger đọc tự động; truyền `ignoreGlobalPrefix: true` hoặc `globalPrefix` tường minh để ghi đè.
 
 ## Phiên bản trung lập
 
@@ -176,8 +211,9 @@ Các helper `normalizeRequestVersion`, `resolveEffectiveVersion` và `expandVers
 
 ## Khác biệt so với NestJS
 
-- **Không có `setGlobalPrefix()`** — Orbit không triển khai prefix route toàn cục; hãy đặt prefix trong `@Controller('api/users')` hoặc thêm middleware.
-- **Không lọc route theo Host** — `@Controller({ host })` chỉ lưu metadata (kiểm tra trong guard/middleware hoặc dùng `@HostParam()`), và versioning không chặn theo Host.
+- **Định tuyến theo Host được hỗ trợ** — `@Controller({ host })` và `@Get({ path, host })` giới hạn route theo header `Host` (mẫu chính xác, `:param` và wildcard `*`, không phân biệt hoa thường, bỏ port) và tham số host khớp được expose qua `@HostParam()`. Versioning và lọc host kết hợp: request phải khớp host, path, method và version. Xem [Định tuyến theo Host](/vi/guide/controllers#host-based-routing).
+- **`setGlobalPrefix()` được hỗ trợ kèm `exclude`** — cùng thứ tự ghép route NestJS (prefix → URI version → controller → method path) và `exclude` nhận chuỗi hoặc `{ path, method }`; xem [Global Prefix](#global-prefix).
+- **Không có lọc host trong tùy chọn versioning** — bản thân versioning không bao giờ chặn theo `Host` (host là chiều định tuyến riêng), và không có shortcut đăng ký route `app.get()`.
 - **Dạng extractor tùy chỉnh** — `extractor(request)` trả `string`, `string[]`, hoặc `null`/`undefined` (giá trị rỗng nghĩa là "không có phiên bản").
 - **Parse media-type là tập mở rộng** — dạng `key: 'v='` của Nest cùng dạng cũ `;version=2` / `;version2` đều parse được.
 - **`@Controller` không có tùy chọn `scope`** — controller phạm vi request theo phạm vi phụ thuộc của nó (xem [Tiêm phụ thuộc](/vi/guide/dependency-injection)); phiên bản API dùng `version` hoặc `@Version()`.

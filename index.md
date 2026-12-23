@@ -20,7 +20,7 @@ features:
 
   - icon: 🧩
     title: Modular Architecture
-    details: Organize code with modules, controllers, and providers. Full dependency injection with 3 scopes — singleton, request, transient — and scope bubbling.
+    details: Organize code with modules, controllers, and providers. Full dependency injection with 3 scopes — singleton, request, transient — scope bubbling, circular DI with forwardRef, and transitive module re-exports.
 
   - icon: 🎨
     title: Decorator-based
@@ -28,7 +28,7 @@ features:
 
   - icon: 📡
     title: 6 Microservice Transports
-    details: TCP, Redis, NATS, RabbitMQ, Kafka, and gRPC — native implementations without external dependencies.
+    details: TCP, Redis, NATS, RabbitMQ, Kafka, and gRPC over HTTP/2 with optional protobuf definitions — native implementations without external dependencies.
 
   - icon: 🔮
     title: GraphQL Ready
@@ -40,7 +40,7 @@ features:
 
   - icon: 🔐
     title: Security Built-in
-    details: Secure headers on by default, JWT authentication, rate limiting, CSRF protection, input sanitization and API keys.
+    details: Secure headers on by default, JWT authentication, rate limiting with named tiers/blockDuration/IPv6 grouping, CSRF protection, input sanitization and API keys.
 
   - icon: 📊
     title: Observability

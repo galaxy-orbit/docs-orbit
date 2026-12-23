@@ -126,7 +126,7 @@ interface HttpArgumentsHost {
 }
 ```
 
-`getArgs()` trả về `[request, orbitResponse, next]` và `getResponse()` / `switchToHttp().getResponse()` trả về controller `OrbitResponse` của từng request — **luôn luôn**, kể cả khi handler không khai `@Res()` (`RequestHandler` tạo một controller mỗi request và truyền vào pipeline). Handler chỉ nhận nó làm tham số khi khai `@Res()`; guard, interceptor và filter có thể dùng `context.getResponse()` để đặt header (`setHeader(name, value)` / `header(name, value)`), và các header đó được gộp vào `Response` cuối — kể cả phản hồi từ chối của guard 403/401, phản hồi lỗi ném ra và phản hồi do filter trả về. Đây là cách `ThrottlerGuard` phát `X-RateLimit-*` và `Retry-After`. Helper `createMockExecutionContext()` của `@galaxy-stack/orbit-testing` tạo mock tương thích.
+`getArgs()` trả về `[request, orbitResponse, next]` và `getResponse()` / `switchToHttp().getResponse()` trả về controller `OrbitResponse` của request — khi route có enhancer (guard/pipe/interceptor/filter) hoặc handler khai `@Res()`, một `OrbitResponse` được cấp và truyền vào pipeline kể cả khi handler không khai `@Res()`; route tĩnh không enhancer đi fast path (không `ExecutionContext`, không `OrbitResponse`). Handler chỉ nhận nó làm tham số khi khai `@Res()`; guard, interceptor và filter có thể dùng `context.getResponse()` để đặt header (`setHeader(name, value)` / `header(name, value)`), và các header đó được gộp vào `Response` cuối — kể cả phản hồi từ chối của guard 403/401, phản hồi lỗi ném ra và phản hồi do filter trả về. Đây là cách `ThrottlerGuard` phát `X-RateLimit-*` và `Retry-After`. Helper `createMockExecutionContext()` của `@galaxy-stack/orbit-testing` tạo mock tương thích.
 
 ## Thứ tự pipeline
 

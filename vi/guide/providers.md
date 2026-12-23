@@ -113,7 +113,7 @@ export class ConfigService {}
 
 ### Phạm vi Yêu cầu
 
-Provider mới cho mỗi request scope (container chạy mỗi yêu cầu trong `container.runWithRequestScope(fn)`, với request truy cập qua token `REQUEST`):
+Provider mới cho mỗi request scope (container chạy mỗi yêu cầu trong `container.runWithRequestScope(fn)` khi app có provider scope request/transient hoặc route có enhancer, với request truy cập qua token `REQUEST`):
 
 ```typescript
 import { Injectable, Inject, Scope, REQUEST } from '@galaxy-stack/orbit-core';
@@ -178,4 +178,4 @@ export class UserRepository {
 
 ## Phụ thuộc vòng tròn
 
-`forwardRef()` được module scanner xử lý cho **imports của module**. Ở cấp provider, container phát hiện vòng lặp và ném `Circular dependency detected: ...`; hãy chuyển sang factory provider hoặc tách phần dùng chung ra service thứ ba thay vì `@Inject(forwardRef(() => ...))` trong constructor.
+`forwardRef()` được module scanner xử lý cho **imports của module** và được container xử lý cho **phụ thuộc vòng tròn giữa provider** (tham số constructor hoặc thuộc tính class): `@Inject(forwardRef(() => OtherService))` phá vòng và cả hai provider nhận cùng instance singleton (`a.b === b && b.a === a`). Property injection dùng `@Inject(forwardRef(() => OtherService)) field!: OtherService` (với `@Optional()` để lại `undefined` khi thiếu). Vòng lặp không có cạnh `forwardRef()` nào vẫn ném `Circular dependency detected: A -> B -> A`, nên thiếu `forwardRef()` sẽ lỗi rõ ràng thay vì tạo provider dựng dở. `forwardRef` được export từ `@galaxy-stack/orbit-core` (chuẩn) và `@galaxy-stack/orbit-common`.

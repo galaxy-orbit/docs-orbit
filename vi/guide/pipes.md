@@ -60,7 +60,7 @@ findAll(
 - `ParseBoolPipe` chấp nhận `'true' | 'false'` (và giá trị boolean)
 - `TrimPipe` cắt khoảng trắng
 
-Pipe inline nhận class hoặc instance: `@Param('id', ParseIntPipe)`, `@Query('page', new DefaultValuePipe('1'), ParseIntPipe)`.
+Pipe inline nhận class hoặc instance: `@Param('id', ParseIntPipe)`, `@Query('page', new DefaultValuePipe('1'), ParseIntPipe)`. Dạng viết tắt NestJS v12 cũng được hỗ trợ: `@Query(ParseIntPipe)` (không cần tên trường), `@Body(new ZodValidationPipe(schema))`, và `@Body({ pipes: [...], schema })` — xem [Dạng viết tắt decorator](/vi/guide/validation#dang-viet-tat-cua-decorator-nestjs-v12) và [Decorator Tham số](/vi/api/param-decorators#pipe-inline).
 
 ## Pipe xác thực với Zod
 

@@ -36,7 +36,7 @@ Công cụ di chuyển sẽ:
 - Cập nhật `package.json` (thêm `@galaxy-stack/orbit-*` + `reflect-metadata`, bỏ `@nestjs/cli`/`@nestjs/schematics`, đổi `@nestjs/testing` sang `@galaxy-stack/orbit-testing`) và `src/main.ts`
 - Sao lưu file đã sửa thành `<file>.bak` (tắt bằng `--skip-backup`)
 
-Công cụ **không** viết lại module, controller, DTO hay code database, và không có tùy chọn `--skip-git`. Hãy chạy `orbit migrate analyze ./my-nestjs-app` trước.
+Công cụ **không** viết lại module, controller, DTO hay code database, và không có tùy chọn `--skip-git`. Hãy chạy `orbit migrate analyze ./my-nestjs-app` trước. `setGlobalPrefix()` giờ được giữ nguyên (Orbit đã hỗ trợ), cũng như định tuyến theo Host, `@Inject(forwardRef(...))` trong constructor, dạng viết tắt pipe ở tham số và các tính năng throttler được hỗ trợ (`blockDuration`/IPv6/dạng mảng, `forRootAsync`, tier có tên, giá trị dạng hàm, `getTracker`/`skipIf`/`ignoreUserAgents`) — CLI không còn cảnh báo về chúng. `analyze` vẫn báo `CqrsModule`, lớp CQRS `Command`/`Query`, helper CQRS/Swagger chỉ có ở NestJS và các symbol không hỗ trợ khác, đồng thời cả `migrate` lẫn `analyze` báo các khác biệt ngữ nghĩa thật sự của throttler (giá trị mili-giây, helper thời gian Nest, `generateKey`, `setHeaders`, lớp storage, export throttler không hỗ trợ).
 
 ### Chỉ cập nhật nhập
 
@@ -185,7 +185,7 @@ type CreateUserDto = z.infer<typeof CreateUserSchema>;
 
 ### CQRS (saga NestJS → @galaxy-stack/orbit-cqrs)
 
-CQRS của Orbit 0.2.0 có sẵn saga và luồng sự kiện RxJS, nên code CQRS của NestJS giữ nguyên dạng:
+CQRS của Orbit (0.2.0 trở lên, hiện tại 0.2.1) có sẵn saga và luồng sự kiện RxJS, nên code CQRS của NestJS giữ nguyên dạng:
 
 ```typescript
 // Trước (NestJS)
@@ -213,6 +213,20 @@ Thay đổi cần áp dụng:
 - `EventBus` vẫn await được (`await eventBus.publish(event)`) và cũng là RxJS `Observable<IEvent>`; `publish()` await handler `@EventsHandler` trước khi resolve, còn command do saga phát ra chạy bất đồng bộ.
 - Listener của `UnhandledExceptionBus` nhận chính `Error` (không bọc `{ cause, exception }`); không có listener thì lỗi saga/command được log và `publish()` vẫn reject với lỗi của handler.
 - `rxjs ^7.8.2` được cài làm phụ thuộc trực tiếp của `@galaxy-stack/orbit-cqrs`.
+
+### Throttler (NestJS → @galaxy-stack/orbit-throttler)
+
+Hầu hết tính năng throttler của NestJS được hỗ trợ: dạng mảng module options (`forRoot([...])`), `blockDuration`, IPv6 subnet prefix (`ipv6SubnetPrefix`), `forRootAsync` async (`useFactory`/`useClass`/`useExisting`), tier có tên, `limit`/`ttl`/`blockDuration` dạng hàm, `keyGenerator`, `getTracker`, `skipIf` và `ignoreUserAgents`. CLI (cả `migrate` và `analyze`) cảnh báo các khác biệt ngữ nghĩa thật sự:
+
+| Chủ đề | NestJS | Orbit |
+|---|---|---|
+| Đơn vị thời gian | `ttl` / `blockDuration` tính bằng **mili-giây** | `ttl` / `blockDuration` tính bằng **giây** — đổi giá trị (`60000` → `60`) |
+| Sinh key | override `generateKey(context, tracker, name)` | tùy chọn `keyGenerator(context, suffix?)` (decorator / tier / module); `suffix` là `undefined` cho tier mặc định, ngược lại là tên tier. Key của Orbit đọc được (`Class-handler-tracker[-tier]`, không băm SHA-256), nên bucket cũ không mang sang |
+| Helper thời gian | `seconds()`, `minutes()`, `hours()`, `days()`, `weeks()` (trả ms) | không được export — dùng giây trực tiếp (`seconds(60)` → `60`) |
+| Tùy biến header | tùy chọn boolean `setHeaders` (true = ghi mặc định, false = tắt) | không hỗ trợ — Orbit luôn tự ghi header `X-RateLimit-*` / `Retry-After` theo tier; bỏ `setHeaders` và dùng middleware/interceptor nếu muốn header khác |
+| Lớp storage | `ThrottlerStorageService`, `ThrottlerStorage` tùy chỉnh | `ThrottlerMemoryStorage` (mặc định), `ThrottlerRedisStorage`; storage tùy chỉnh cài `increment(key, ttl, limit?, blockDuration?, throttlerName?)`, `get(key)`, `reset(key)` |
+
+Xem [Giới hạn tốc độ](/vi/guide/rate-limiting#khac-biet-so-voi-nestjs) cho hành vi đầy đủ.
 
 ### Bootstrap
 
@@ -262,23 +276,28 @@ const app = await BunFactory.create(AppModule);
 ## Ghi chú về tính tương thích
 
 ### Tương thích tốt
-- Hệ thống module (`@Module`)
-- Controllers và định tuyến
-- Tiêm phụ thuộc
+- Hệ thống module (`@Module`) — kể cả re-export module (`exports: [OtherModule]`) và `forwardRef()` cho imports
+- Controllers và định tuyến — kể cả `app.setGlobalPrefix(prefix, { exclude })`, định tuyến theo Host (`@Controller({ host })`, `@Get({ path, host })`, `@HostParam()`), và API versioning (`app.enableVersioning()` + `@Controller({ version })`/`@Version()`, cùng thứ tự ghép route như NestJS)
+- Tiêm phụ thuộc — kể cả phụ thuộc vòng tròn qua `@Inject(forwardRef(() => X))` ở tham số constructor hoặc thuộc tính class
+- Dạng viết tắt decorator tham số (`@Body(pipe)`, `@Body({ pipes, schema })`, `@Query(pipe)`), cùng `@Res({ passthrough: true })`
 - Guards, Pipes, Interceptors
 - Bộ lọc ngoại lệ
 - CQRS (`@CommandHandler`, `@QueryHandler`, `@EventsHandler`, `@Saga()` + `ofType()`, bus, `EventPublisher`/`AggregateRoot`)
 - GraphQL resolvers
-- Không có tích hợp sẵn cho microservice/WebSocket/schedule/health-check vào HTTP app của `OrbitFactory` — dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`, và `WebSocketsModule`, `ScheduleModule`, `TerminusModule` riêng
+- Tùy chọn throttler (`blockDuration`, IPv6 subnet prefix, dạng mảng và async module options; `ttl`/`blockDuration` tính bằng giây)
+- Không có tích hợp sẵn cho microservice/WebSocket/schedule/health-check vào HTTP app của `OrbitFactory` — dùng `MicroserviceFactory.create()` từ `@galaxy-stack/orbit-microservices`, và `WebSocketsModule`, `ScheduleModule`, `TerminusModule` riêng; transport gRPC hỗ trợ định nghĩa protobuf thật (`protoPath`) trên HTTP/2 với fallback JSON
 
 ### Yêu cầu cập nhật thủ công
 - TypeORM/Mongoose → Drizzle
 - Chiến lược Passport → Orbit guards
 - bcrypt → Bun.password
 - class-validator → Zod
+- Giá trị/tùy chọn throttler: đổi `ttl`/`blockDuration` từ mili-giây sang giây, thay override `generateKey` bằng `keyGenerator(context, suffix?)`, và lưu ý tùy chọn boolean `setHeaders` không được hỗ trợ (Orbit luôn ghi header; xem [Throttler migration](#throttler-nestjs--galaxy-stackorbit-throttler))
 - Các tính năng đặc thù nền tảng
 
 ### Không được hỗ trợ
 - Nest CLI schematics (dùng `orbit generate` của Orbit CLI chỉ chạy Bun)
 - Nest DevTools (dùng `@galaxy-stack/orbit-devtools`)
-- Đóng gói module là tùy chọn (`strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap; mặc định vẫn một container dùng chung). API versioning được hỗ trợ (`app.enableVersioning()` + `@Controller({ version })`/`@Version()`, ngữ nghĩa NestJS); chỉ thiếu `setGlobalPrefix()` và lọc route theo Host — xem [Phiên bản API](/vi/guide/versioning#khac-biet-so-voi-nestjs)
+- Đóng gói module là tùy chọn (`strictModuleBoundaries: true` kiểm tra imports/exports lúc bootstrap; mặc định vẫn một container dùng chung) — không có viết lại container theo từng module
+- Shortcut đăng ký route `app.get()`, lọc host trong tùy chọn versioning, và các tùy chọn global-prefix theo `RequestMethod` của Nest ngoài `exclude` — xem [Phiên bản API](/vi/guide/versioning#khac-biet-so-voi-nestjs)
+- TypeORM/Mongoose/Sequelize không có module thay thế trực tiếp (chuyển sang Drizzle)

@@ -60,7 +60,7 @@ findAll(
 - `ParseBoolPipe` accepts `'true' | 'false'` (and boolean values)
 - `TrimPipe` trims strings
 
-Inline pipes accept classes or instances: `@Param('id', ParseIntPipe)`, `@Query('page', new DefaultValuePipe('1'), ParseIntPipe)`.
+Inline pipes accept classes or instances: `@Param('id', ParseIntPipe)`, `@Query('page', new DefaultValuePipe('1'), ParseIntPipe)`. NestJS v12 shorthand is supported too: `@Query(ParseIntPipe)` (no field name), `@Body(new ZodValidationPipe(schema))`, and `@Body({ pipes: [...], schema })` — see [Decorator shorthand](/guide/validation#decorator-shorthand-nestjs-v12) and [Parameter Decorators](/api/param-decorators#inline-pipes).
 
 ## Validation Pipe with Zod
 

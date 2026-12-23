@@ -2,6 +2,8 @@
 
 Xác thực dữ liệu đầu vào bằng schema Zod kèm decorator chuyển đổi.
 
+**Phiên bản Zod:** hỗ trợ Zod 4 (hiện tại, `^4.6.6`) và Zod 3 (`^3.x`); peer tùy chọn là `^3.0.0 || ^4.6.6`. Cả `ValidationPipe` và `ZodValidationPipe` đọc `error.issues` (Zod 4) và fallback `error.errors` cũ, chỉ dựa vào `schema.safeParse`.
+
 ## Cài đặt
 
 ```bash
@@ -34,7 +36,7 @@ export class UsersController {
 }
 ```
 
-`ValidationPipeOptions`: `schema?`, `scope?: ValidationScope | ValidationScope[]` (`'body' | 'query' | 'param' | 'custom'`), `transform?` (default `true`, returns `result.data`), `whitelist?`, `forbidNonWhitelisted?`, `disableErrorMessages?`, `errorHttpStatusCode?`, `exceptionFactory?` (`(errors: string[]) => any`). Validation failures throw `BadRequestException` (400). Falsy values (`undefined`, `null`, `''`, `0`) skip validation when no schema is supplied and return unchanged.
+`ValidationPipeOptions`: `schema?`, `scope?: ValidationScope | ValidationScope[]` (`'body' | 'query' | 'param' | 'custom'`), `transform?` (default `true`, returns `result.data`), `whitelist?`, `forbidNonWhitelisted?`, `disableErrorMessages?`, `errorHttpStatusCode?`, `exceptionFactory?` (`(errors: string[]) => any`). Lỗi xác thực ném `BadRequestException` (400). `ValidationPipe` trả nguyên mọi giá trị falsy (`undefined`, `null`, `''`, `0`) mà không xác thực, kể cả khi có schema; `ZodValidationPipe` chỉ bỏ qua `undefined` (nên `null`, `''`, `0` vẫn được xác thực và bị từ chối nếu schema không cho phép).
 
 ### Scope
 
@@ -85,7 +87,7 @@ export class UsersController {
 }
 ```
 
-`ZodValidationPipe(schema, scope?)` gọi `schema.safeParse(value)`, ném `BadRequestException` với các mục `path: message` khi lỗi, và trả `result.data`. Khi dùng `@UsePipes`, hãy truyền scope (`new ZodValidationPipe(schema, 'body')`) để bỏ qua tham số không phải body; muốn xác thực một trường inline dùng `@Body('field', new ZodValidationPipe(fieldSchema))` (decorator tham số nhận `(data?, ...pipes)`, nên `@Body(new Pipe())` không được hỗ trợ). Giá trị `undefined` đi qua nguyên vẹn.
+`ZodValidationPipe(schema, scope?)` gọi `schema.safeParse(value)`, ném `BadRequestException` với các mục `path: message` khi lỗi, và trả `result.data`. Khi dùng `@UsePipes`, hãy truyền scope (`new ZodValidationPipe(schema, 'body')`) để bỏ qua tham số không phải body; muốn xác thực một trường inline dùng `@Body('field', new ZodValidationPipe(fieldSchema))`. Decorator tham số cũng hỗ trợ dạng viết tắt NestJS v12: `@Body(new ZodValidationPipe(schema))` (pipe đầu tiên, không cần tên trường), `@Body(pipe, ...pipes)` và `@Body({ pipes, schema })` — tùy chọn `schema` được lưu vào metadata tham số và được pipe xác thực đọc. Giá trị `undefined` đi qua nguyên vẹn.
 
 ## Decorator chuyển đổi
 

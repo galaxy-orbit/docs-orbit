@@ -48,10 +48,10 @@ export class UsersController {
 
 ## Inline Pipes
 
-Parameter decorators accept pipe classes or instances after the field name; they run left-to-right before the handler, after controller/method pipes:
+Parameter decorators accept pipe classes or instances — either after the field name or as the first argument (NestJS v12 shorthand). Pipes run left-to-right before the handler, after controller/method pipes:
 
 ```typescript
-import { Get, Query, Param, ParseIntPipe, DefaultValuePipe } from '@galaxy-stack/orbit-core';
+import { Get, Post, Query, Param, Body, ParseIntPipe, DefaultValuePipe } from '@galaxy-stack/orbit-core';
 
 @Get(':id')
 findOne(@Param('id', ParseIntPipe) id: number) {}
@@ -61,9 +61,12 @@ paginate(
   @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number,
   @Query('limit', new DefaultValuePipe('10'), ParseIntPipe) limit: number,
 ) {}
+
+@Post()
+create(@Body(new ZodValidationPipe(createUserSchema)) body: CreateUserDto) {}
 ```
 
-A failing pipe throws `BadRequestException` (400).
+**First-argument rules (NestJS v12):** an object `{ pipes?, schema? }` is an options bag; a string (or `undefined`/`null`) is the field name/data; a pipe class or instance is a pipe. Supported on `@Body`, `@Query`, `@Param`, `@Headers`, `@UploadedFile`, `@UploadedFiles` and `createParamDecorator` — e.g. `@Body('address', new ZodValidationPipe(addressSchema))` (field + pipe), `@Body(pipe, ...pipes)`, or `@Body({ pipes: [...], schema })` (schema stored in parameter metadata for validation pipes). A failing pipe throws `BadRequestException` (400).
 
 ## @Body
 
@@ -119,10 +122,11 @@ export class AdminController {
 ```
 
 - `@HostParam()` or `@HostParam('host')` → full hostname (for example `admin.example.com`)
-- `@HostParam('hostname')` → raw `Host` header value
-- `@HostParam('sub')` (any other name) → first label for multi-label hosts (`admin` from `admin.example.com`), otherwise `undefined`
+- `@HostParam('hostname')` → raw `Host` header value (port included)
+- `@HostParam('sub')` → matched host parameter when a host pattern is in effect (for example `acme` from `@Controller({ host: ':sub.example.com' })`); otherwise the first label of a multi-label host (`admin` from `admin.example.com`), or `undefined`
+- `:param` host patterns capture exactly one label (`[^.]+`); `*.example.com` matches multi-label hosts. A request with no `Host` header falls back to the request URL hostname
 
-Note: `@Controller({ host })` only stores metadata; it does not restrict routing by itself (see [Controllers](/guide/controllers)).
+With `@Controller({ host })` / `@Get({ path, host })`, the router enforces the host pattern and populates matched parameters for `@HostParam()` — see [Host-based routing](/guide/controllers#host-based-routing).
 
 ## @UploadedFile / @UploadedFiles
 
@@ -159,12 +163,12 @@ cart(@Session() session: Record<string, any>) {
 
 ## @Res() / @Response()
 
-`@Res()` injects an `OrbitResponse` controller (a lightweight Response-like helper), not a Node `ServerResponse`:
+`@Res()` injects an `OrbitResponse` controller (a lightweight Response-like helper), not a Node `ServerResponse`; `@Res({ passthrough: true })` is accepted for NestJS parity:
 
 - `status(code)`, `header(name, value)` / `setHeader(name, value)`, `getHeader(name)`, `removeHeader(name)`
 - `json(body)`, `send(body?)`, `end(body?)`, `redirect(url, status = 302)`
 
-Returning a `Response` from the handler wins. If the handler returns a value, it is serialized as usual. If the handler returns `undefined`, the buffered `OrbitResponse` is sent; if nothing was sent, the response is `204`.
+Returning a `Response` from the handler wins. If the handler returns a value, it is serialized as usual and buffered headers are merged into that response — a `res.status(...)` set inside the handler is **not** applied to a returned value (use `@HttpCode(...)` for a custom status, or return `res.json(...)`/`undefined` to send the buffered response with its status). If the handler returns `undefined`, the buffered `OrbitResponse` is sent (status, headers and body as set); if nothing was sent, the response is `204`. `@Res({ passthrough: true })` behaves the same way in Orbit — the flag is kept for NestJS compatibility (`res.status(201)` + `return undefined` sends 201; `res.status(201)` + `return data` sends 200 with the merged headers).
 
 ```typescript
 import { Get, Res } from '@galaxy-stack/orbit-core';

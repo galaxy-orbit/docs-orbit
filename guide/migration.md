@@ -36,7 +36,7 @@ The migration tool will:
 - Update `package.json` dependencies (adds `@galaxy-stack/orbit-*` + `reflect-metadata`, drops `@nestjs/cli`/`@nestjs/schematics`, swaps `@nestjs/testing` for `@galaxy-stack/orbit-testing`) and `src/main.ts`
 - Back up modified files to `<file>.bak` (disable with `--skip-backup`)
 
-It does **not** rewrite modules, controllers, DTOs or database code, and there is no `--skip-git` option. Run `orbit migrate analyze ./my-nestjs-app` first.
+It does **not** rewrite modules, controllers, DTOs or database code, and there is no `--skip-git` option. Run `orbit migrate analyze ./my-nestjs-app` first. `setGlobalPrefix()` is now left untouched (Orbit implements it), as are host-based routing, constructor `@Inject(forwardRef(...))`, parameter pipe shorthand and supported throttler features (`blockDuration`/IPv6/array options, `forRootAsync`, named tiers, function values, `getTracker`/`skipIf`/`ignoreUserAgents`) — the CLI no longer warns about them. `analyze` still flags `CqrsModule`, CQRS `Command`/`Query` classes, NestJS-only CQRS/Swagger helpers and other unsupported symbols, and both `migrate` and `analyze` report genuine throttler semantic gaps (millisecond values, Nest time helpers, `generateKey`, `setHeaders`, storage classes, unsupported throttler exports).
 
 ### Update Imports Only
 
@@ -185,7 +185,7 @@ type CreateUserDto = z.infer<typeof CreateUserSchema>;
 
 ### CQRS (NestJS sagas → @galaxy-stack/orbit-cqrs)
 
-Orbit CQRS 0.2.0 includes sagas and the RxJS event stream, so NestJS CQRS code keeps its shape:
+Orbit CQRS (0.2.0+, current 0.2.1) includes sagas and the RxJS event stream, so NestJS CQRS code keeps its shape:
 
 ```typescript
 // Before (NestJS)
@@ -213,6 +213,20 @@ Changes to apply:
 - `EventBus` is still awaitable (`await eventBus.publish(event)`) and also an RxJS `Observable<IEvent>`; `publish()` awaits `@EventsHandler` handlers before resolving, while commands emitted by sagas run asynchronously.
 - `UnhandledExceptionBus` listeners receive the `Error` itself (no `{ cause, exception }` wrapper); without listeners, saga/command errors are logged and `publish()` still rejects for handler failures.
 - `rxjs ^7.8.2` is installed as a direct dependency of `@galaxy-stack/orbit-cqrs`.
+
+### Throttler (NestJS → @galaxy-stack/orbit-throttler)
+
+Most NestJS throttler features are supported: array-form module options (`forRoot([...])`), `blockDuration`, IPv6 subnet prefixes (`ipv6SubnetPrefix`), async `forRootAsync` (`useFactory`/`useClass`/`useExisting`), named tiers, function-valued `limit`/`ttl`/`blockDuration`, `keyGenerator`, `getTracker`, `skipIf` and `ignoreUserAgents`. The CLI (both `migrate` and `analyze`) warns about the genuine semantic gaps:
+
+| Topic | NestJS | Orbit |
+|---|---|---|
+| Time units | `ttl` / `blockDuration` in **milliseconds** | `ttl` / `blockDuration` in **seconds** — convert values (`60000` → `60`) |
+| Key generation | override `generateKey(context, tracker, name)` | `keyGenerator(context, suffix?)` option (decorator / tier / module); `suffix` is `undefined` for the default tier, otherwise the tier name. Orbit keys are readable (`Class-handler-tracker[-tier]`, not SHA-256-hashed), so existing buckets do not carry over |
+| Time helpers | `seconds()`, `minutes()`, `hours()`, `days()`, `weeks()` (return ms) | not exported — use seconds directly (`seconds(60)` → `60`) |
+| Header customization | `setHeaders` boolean option (true = write defaults, false = suppress) | not supported — Orbit always writes per-tier `X-RateLimit-*` / `Retry-After` headers itself; remove `setHeaders` and use middleware/interceptor if you need different headers |
+| Storage classes | `ThrottlerStorageService`, custom `ThrottlerStorage` | `ThrottlerMemoryStorage` (default), `ThrottlerRedisStorage`; custom storages implement `increment(key, ttl, limit?, blockDuration?, throttlerName?)`, `get(key)`, `reset(key)` |
+
+See [Rate limiting](/guide/rate-limiting#differences-from-nestjs) for the full behaviour.
 
 ### Bootstrap
 
@@ -262,23 +276,28 @@ const app = await BunFactory.create(AppModule);
 ## Compatibility Notes
 
 ### Fully Compatible
-- Module system (`@Module`)
-- Controllers and routing
-- Dependency injection
+- Module system (`@Module`) — including module re-exports (`exports: [OtherModule]`) and `forwardRef()` module imports
+- Controllers and routing — including `app.setGlobalPrefix(prefix, { exclude })`, host-based routing (`@Controller({ host })`, `@Get({ path, host })`, `@HostParam()`), and API versioning (`app.enableVersioning()` + `@Controller({ version })`/`@Version()`, NestJS composition order)
+- Dependency injection — including circular dependencies via `@Inject(forwardRef(() => X))` on constructor parameters or class properties
+- Parameter decorator shorthand (`@Body(pipe)`, `@Body({ pipes, schema })`, `@Query(pipe)`), plus `@Res({ passthrough: true })`
 - Guards, Pipes, Interceptors
 - Exception filters
 - CQRS (`@CommandHandler`, `@QueryHandler`, `@EventsHandler`, `@Saga()` + `ofType()`, buses, `EventPublisher`/`AggregateRoot`)
 - GraphQL resolvers
-- Microservices are not wired into the `OrbitFactory` HTTP app — use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`, and `WebSocketsModule`, `ScheduleModule`, `TerminusModule` directly
+- Throttler options (`blockDuration`, IPv6 subnet prefixes, array-form and async module options; `ttl`/`blockDuration` in seconds)
+- Microservices are not wired into the `OrbitFactory` HTTP app — use `MicroserviceFactory.create()` from `@galaxy-stack/orbit-microservices`, and `WebSocketsModule`, `ScheduleModule`, `TerminusModule` directly; the gRPC transport supports real protobuf definitions (`protoPath`) over HTTP/2 with a JSON fallback
 
 ### Requires Manual Update
 - TypeORM/Mongoose → Drizzle
 - Passport strategies → Orbit guards
 - bcrypt → Bun.password
 - class-validator → Zod
+- Throttler values/options: convert `ttl`/`blockDuration` from milliseconds to seconds, replace custom `generateKey` overrides with `keyGenerator(context, suffix?)`, and note the `setHeaders` boolean option is not supported (Orbit always writes the headers; see [Throttler migration](#throttler-nestjs--galaxy-stackorbit-throttler))
 - Platform-specific features
 
 ### Not Supported
 - Nest CLI schematics (use `orbit generate` from the Bun-only Orbit CLI)
 - Nest DevTools (use `@galaxy-stack/orbit-devtools`)
-- Module encapsulation is opt-in (`strictModuleBoundaries: true` validates imports/exports at bootstrap; the default keeps one shared container). API versioning is supported (`app.enableVersioning()` + `@Controller({ version })`/`@Version()`, NestJS semantics); only `setGlobalPrefix()` and host-based route filtering are absent — see [API Versioning](/guide/versioning#nestjs-differences)
+- Module encapsulation is opt-in (`strictModuleBoundaries: true` validates imports/exports at bootstrap; the default keeps one shared container) — there is no per-module container rewrite
+- `app.get()` route-registration shortcut, host-based filtering inside versioning options, and Nest's `RequestMethod`-specific global-prefix options beyond `exclude` — see [API Versioning](/guide/versioning#nestjs-differences)
+- TypeORM/Mongoose/Sequelize modules have no drop-in equivalent (migrate to Drizzle)

@@ -38,6 +38,22 @@ export class UsersController {
 }
 ```
 
+### Tùy chọn Path và Host
+
+Mọi decorator phương thức HTTP nhận chuỗi path **hoặc** object tùy chọn `{ path?, host? }`. `host` giới hạn route đó theo header `Host` khớp (mẫu chính xác, `:param` hoặc wildcard `*`, bỏ port; `:param` khớp đúng một nhãn, nên dùng `*` để khớp nhiều nhãn); nó ghi đè `@Controller({ host })` cấp controller cho riêng route đó:
+
+```typescript
+@Controller('tenants')
+export class TenantController {
+  @Get({ path: 'stats', host: ':sub.example.com' })
+  stats(@HostParam('sub') sub: string) {
+    return { tenant: sub };
+  }
+}
+```
+
+Xem [Định tuyến theo Host](/vi/guide/controllers#host-based-routing) cho luật khớp và thứ tự ưu tiên.
+
 ## Tham số Route và Wildcard
 
 Tham số đường dẫn dùng `:name` theo từng segment. Wildcard `*` chỉ được hỗ trợ ở **segment cuối** (`/files/*`); wildcard giữa chuỗi như `ab*cd` không khớp.

@@ -4,7 +4,7 @@ Decorator để định nghĩa controller và metadata của chúng. Tất cả 
 
 ## @Controller
 
-Đánh dấu một class là controller với tiền tố route tùy chọn và metadata Host.
+Đánh dấu một class là controller với tiền tố route, mẫu Host và phiên bản API tùy chọn.
 
 ```typescript
 import { Controller } from '@galaxy-stack/orbit-core';
@@ -24,7 +24,7 @@ export class ApiUsersController {}
 | Tùy chọn | Kiểu | Mô tả |
 |----------|------|------|
 | `path` | string | Tiền tố route (tùy chọn) |
-| `host` | string \| string[] | Metadata host (đọc qua `Reflector.getControllerHost()`); router **chưa** lọc route theo Host — hãy kiểm tra trong guard/middleware hoặc dùng `@HostParam()`. |
+| `host` | string \| string[] | Mẫu host cho mọi route của controller. Router khớp header `Host` (không phân biệt hoa thường, bỏ port): chính xác (`admin.example.com`), tham số (`:sub.example.com` — đúng một nhãn) hoặc wildcard (`*.example.com` — nhiều nhãn). Request không khớp rơi xuống route kế tiếp hoặc `404`. Tham số khớp được expose qua `@HostParam()`. |
 | `version` | string \| string[] \| `VERSION_NEUTRAL` | Phiên bản API cho mọi route của controller (`@Version()` cấp handler ghi đè). Cần `app.enableVersioning()` — xem [Phiên bản API](/vi/guide/versioning). |
 
 `@Controller` không có tùy chọn `scope`. Controller phạm vi request theo phạm vi phụ thuộc của nó (xem [Tiêm phụ thuộc](/vi/guide/dependency-injection)); phiên bản API khai báo bằng `@Controller({ version })` hoặc `@Version()`.

@@ -48,10 +48,10 @@ export class UsersController {
 
 ## Pipe inline
 
-Decorator tham số nhận pipe class/instance sau tên trường; chúng chạy từ trái sang phải trước handler, sau pipe của controller/phương thức:
+Decorator tham số nhận pipe class/instance — sau tên trường hoặc ngay đối số đầu (viết tắt NestJS v12). Pipe chạy từ trái sang phải trước handler, sau pipe của controller/phương thức:
 
 ```typescript
-import { Get, Query, Param, ParseIntPipe, DefaultValuePipe } from '@galaxy-stack/orbit-core';
+import { Get, Post, Query, Param, Body, ParseIntPipe, DefaultValuePipe } from '@galaxy-stack/orbit-core';
 
 @Get(':id')
 findOne(@Param('id', ParseIntPipe) id: number) {}
@@ -61,9 +61,12 @@ paginate(
   @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number,
   @Query('limit', new DefaultValuePipe('10'), ParseIntPipe) limit: number,
 ) {}
+
+@Post()
+create(@Body(new ZodValidationPipe(createUserSchema)) body: CreateUserDto) {}
 ```
 
-Pipe thất bại ném `BadRequestException` (400).
+**Luật đối số đầu (NestJS v12):** object `{ pipes?, schema? }` là túi options; chuỗi (hoặc `undefined`/`null`) là tên trường/dữ liệu; pipe class hoặc instance là pipe. Hỗ trợ trên `@Body`, `@Query`, `@Param`, `@Headers`, `@UploadedFile`, `@UploadedFiles` và `createParamDecorator` — vd. `@Body('address', new ZodValidationPipe(addressSchema))` (trường + pipe), `@Body(pipe, ...pipes)`, hoặc `@Body({ pipes: [...], schema })` (schema lưu vào metadata tham số cho pipe xác thực). Pipe thất bại ném `BadRequestException` (400).
 
 ## @Body
 
@@ -119,10 +122,11 @@ export class AdminController {
 ```
 
 - `@HostParam()` hoặc `@HostParam('host')` → hostname đầy đủ (ví dụ `admin.example.com`)
-- `@HostParam('hostname')` → giá trị header `Host` thô
-- `@HostParam('sub')` (tên khác) → nhãn đầu tiên với host nhiều nhãn (`admin` từ `admin.example.com`), ngược lại là `undefined`
+- `@HostParam('hostname')` → giá trị header `Host` thô (gồm cả port)
+- `@HostParam('sub')` → tham số host đã khớp khi có mẫu host (ví dụ `acme` từ `@Controller({ host: ':sub.example.com' })`); nếu không, nhãn đầu tiên của host nhiều nhãn (`admin` từ `admin.example.com`), hoặc `undefined`
+- Mẫu host `:param` bắt đúng một nhãn (`[^.]+`); `*.example.com` khớp host nhiều nhãn. Request không có header `Host` fallback về hostname của URL
 
-Lưu ý: `@Controller({ host })` chỉ lưu metadata, không tự giới hạn định tuyến theo host (xem [Controller](/vi/guide/controllers)).
+Với `@Controller({ host })` / `@Get({ path, host })`, router thực thi mẫu host và điền tham số đã khớp cho `@HostParam()` — xem [Định tuyến theo Host](/vi/guide/controllers#host-based-routing).
 
 ## @UploadedFile / @UploadedFiles
 
@@ -159,12 +163,12 @@ cart(@Session() session: Record<string, any>) {
 
 ## @Res() / @Response()
 
-`@Res()` inject controller `OrbitResponse` (trợ giúp nhẹ giống Response, không phải `ServerResponse` của Node):
+`@Res()` inject controller `OrbitResponse` (trợ giúp nhẹ giống Response, không phải `ServerResponse` của Node); `@Res({ passthrough: true })` được chấp nhận để tương thích NestJS:
 
 - `status(code)`, `header(name, value)` / `setHeader(name, value)`, `getHeader(name)`, `removeHeader(name)`
 - `json(body)`, `send(body?)`, `end(body?)`, `redirect(url, status = 302)`
 
-Handler trả `Response` trực tiếp sẽ thắng. Nếu handler trả một giá trị, giá trị đó được serialize như bình thường. Nếu handler trả `undefined`, `OrbitResponse` đã buffer được gửi đi; nếu chưa gửi gì, phản hồi là `204`.
+Handler trả `Response` trực tiếp sẽ thắng. Nếu handler trả một giá trị, giá trị đó được serialize như bình thường và header đã buffer được gộp vào response đó — `res.status(...)` đặt trong handler **không** được áp cho giá trị trả về (dùng `@HttpCode(...)` cho status tùy chỉnh, hoặc trả `res.json(...)`/`undefined` để gửi response đã buffer kèm status). Nếu handler trả `undefined`, `OrbitResponse` đã buffer được gửi đi (status, header và body như đã đặt); nếu chưa gửi gì, phản hồi là `204`. `@Res({ passthrough: true })` hành xử y hệt trong Orbit — cờ này được giữ để tương thích NestJS (`res.status(201)` + `return undefined` gửi 201; `res.status(201)` + `return data` gửi 200 với header đã gộp).
 
 ```typescript
 import { Get, Res } from '@galaxy-stack/orbit-core';

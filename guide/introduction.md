@@ -45,16 +45,16 @@ class UserController {
 
 ### Feature Set
 
-- **Core**: Modules, Controllers, Providers, DI Container (singleton/request/transient scopes, scope bubbling), global enhancers (`APP_*` and `useGlobal*`)
+- **Core**: Modules with transitive re-exports (`exports: [OtherModule]`), Controllers, Providers, DI Container (singleton/request/transient scopes, scope bubbling, `forwardRef()` circular DI for constructors and properties), global enhancers (`APP_*` and `useGlobal*`), `app.get(token)`/`app.resolve(token)`
 - **Pipeline**: Middleware, Guards, Pipes, Interceptors, Exception Filters (Promise-based, `@Catch(...types)` matching)
-- **HTTP**: Route/param decorators incl. `@HostParam`, `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static assets, CORS, secure headers by default
-- **Validation**: Zod via `ValidationPipe` / `ZodValidationPipe` and transform decorators; DTO derivation via `@galaxy-stack/orbit-mapped-types`
+- **HTTP**: Route/param decorators incl. host-based routing (`@Controller({ host })`, `@Get({ path, host })`, `@HostParam`), `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static assets, CORS, secure headers by default; `app.setGlobalPrefix(prefix, { exclude })` and NestJS v12 parameter decorator shorthand (`@Body(pipe)`, `@Body({ pipes, schema })`)
+- **Validation**: Zod (v4 or v3) via `ValidationPipe` / `ZodValidationPipe` and transform decorators; DTO derivation via `@galaxy-stack/orbit-mapped-types`
 - **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot, `@Saga()` + `ofType()` (RxJS event stream; command/query buses async/await)
 - **GraphQL**: Code-first schema, DataLoader, subscriptions, Federation v2
 - **Database**: Drizzle ORM integration with Repository pattern, transactions and migrations
-- **Microservices**: 6 transports (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC) implemented natively
+- **Microservices**: 6 transports (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC over HTTP/2 with optional protobuf `.proto` definitions and a JSON fallback) implemented natively
 - **WebSocket**: Gateways with `@SubscribeMessage`, `@WebSocketServer`, lifecycle hooks
-- **Security**: JWT authentication, rate limiting (in-memory/Redis), Helmet-style headers, CSRF, sanitization, API keys
+- **Security**: JWT authentication, rate limiting (`@galaxy-stack/orbit-throttler`: named tiers, `blockDuration` blocking, IPv6 subnet grouping, array/async module options; memory/Redis storage), Helmet-style headers, CSRF, sanitization, API keys
 - **Observability**: Tracing, Prometheus metrics, structured logging, health checks
 - **DevTools**: CLI, VS Code extension, MCP server for AI agents, devtools dashboard + React dashboard, docs playground/SDK generator
 
@@ -90,7 +90,10 @@ Modules are compiled into a single shared DI container by default; controllers a
 | WebSocket | ✅ | ✅ |
 | CLI / MCP | ✅ (Bun-only CLI, stdio MCP, skills) | ✅ Nest CLI |
 | CQRS | ✅ (@Saga() + ofType()) | ✅ (@nestjs/cqrs) |
-| Versioning | ✅ (`enableVersioning()`: URI/Header/Media-type/Custom) | ✅ |
+| Versioning & prefix | ✅ (`enableVersioning()`: URI/Header/Media-type/Custom; `setGlobalPrefix(prefix, { exclude })`) | ✅ |
+| Host-based routing | ✅ (`@Controller({ host })`, `@Get({ path, host })`, `@HostParam`; `:param` matches one label) | ✅ |
+| Circular DI | ✅ (`@Inject(forwardRef(() => X))` in constructors and properties) | ✅ |
+| Param decorator shorthand | ✅ (`@Body(pipe)`, `@Body({ pipes, schema })`) | ✅ (v12) |
 | External Dependencies | Minimal | Many |
 
 ## Requirements

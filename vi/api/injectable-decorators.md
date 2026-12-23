@@ -100,13 +100,30 @@ export class ApiService {
 
 ## Tham chiếu chuyển tiếp
 
-`forwardRef()` được module scanner xử lý cho **imports của module**. Container DI **không** resolve `forwardRef(() => Service)` trong constructor injector — inject forward reference như phụ thuộc provider sẽ lỗi hoặc nhận chính wrapper. Phụ thuộc vòng tròn giữa provider được báo `Circular dependency detected: A -> B -> A`. Hãy phá vòng bằng factory provider, phụ thuộc `@Optional()`, hoặc service trung gian:
+`forwardRef()` được module scanner xử lý cho **imports của module** và được container DI xử lý cho **phụ thuộc vòng tròn giữa provider**, ở tham số constructor hoặc thuộc tính class. Dùng `@Inject(forwardRef(() => Service))` và cả hai provider resolve thành cùng instance singleton (`a.b === b && b.a === a`):
 
 ```typescript
-import { forwardRef } from '@galaxy-stack/orbit-core';
+import { Inject, Injectable, forwardRef } from '@galaxy-stack/orbit-core';
 
-@Module({
-  imports: [forwardRef(() => PostModule)],
-})
+@Injectable()
+export class AService {
+  constructor(@Inject(forwardRef(() => BService)) private b: BService) {}
+}
+
+@Injectable()
+export class BService {
+  constructor(@Inject(forwardRef(() => AService)) private a: AService) {}
+}
+
+@Module({ imports: [forwardRef(() => PostModule)] })
 export class UserModule {}
 ```
+
+```typescript
+@Injectable()
+export class AService {
+  @Inject(forwardRef(() => BService)) private b!: BService;
+}
+```
+
+Property injection chạy được cả hai phía hoặc một phía (`@Optional()` trên property để lại `undefined`; `@Inject()` trần suy token từ `design:type`), và `forwardRef()` cũng hoạt động trong factory `inject: [forwardRef(...)]`, alias `useExisting` và provider custom token. Vòng lặp không có cạnh `forwardRef()` nào vẫn ném `Circular dependency detected: A -> B -> A`, và `forwardRef()` nằm ngoài vòng lặp không làm vòng lặp resolvable được. `forwardRef` được export từ cả `@galaxy-stack/orbit-core` (chuẩn) và `@galaxy-stack/orbit-common`.

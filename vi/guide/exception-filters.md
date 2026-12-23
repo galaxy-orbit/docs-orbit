@@ -28,7 +28,9 @@ findOne(@Param('id') id: string) {
 }
 ```
 
-Có sẵn: `BadRequestException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `MethodNotAllowedException` (405), `NotAcceptableException` (406), `ConflictException` (409), `GoneException` (410), `PayloadTooLargeException` (413), `UnsupportedMediaTypeException` (415), `UnprocessableEntityException` (422), `InternalServerErrorException` (500), `NotImplementedException` (501), `BadGatewayException` (502), `ServiceUnavailableException` (503), `GatewayTimeoutException` (504). Constructor của `HttpException` là `(response: string | object, status: number)`.
+Có sẵn (đều import được từ cả `orbit-common` và `orbit-core`): `BadRequestException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `MethodNotAllowedException` (405), `NotAcceptableException` (406), `RequestTimeoutException` (408), `ConflictException` (409), `GoneException` (410), `PreconditionFailedException` (412), `PayloadTooLargeException` (413), `UnsupportedMediaTypeException` (415), `ImATeapotException` (418), `MisdirectedException` (421), `UnprocessableEntityException` (422), `LockedException` (423), `FailedDependencyException` (424), `InternalServerErrorException` (500), `NotImplementedException` (501), `BadGatewayException` (502), `ServiceUnavailableException` (503), `GatewayTimeoutException` (504), `HttpVersionNotSupportedException` (505). Constructor của `HttpException` là `(response: string | object, status: number)`.
+
+`HttpStatus` (enum tương thích NestJS, vd. `HttpStatus.OK`, `HttpStatus.CREATED`, `HttpStatus.I_AM_A_TEAPOT`) được export từ cả hai package, nên `@HttpCode(HttpStatus.ACCEPTED)` và exception tùy chỉnh tránh được số ma thuật. `IntrinsicException` (cũng được export) đánh dấu lỗi tầng ứng dụng mà filter mặc định không log; `applyDecorators(...)` gộp nhiều decorator (vd. `@Catch(...)` + `@Injectable()`, hoặc metadata + guard) thành một decorator tái sử dụng.
 
 ## Khớp @Catch
 

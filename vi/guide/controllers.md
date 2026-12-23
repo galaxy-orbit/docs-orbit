@@ -36,7 +36,7 @@ export class UserController {
 }
 ```
 
-`@Controller(path | { path?, host? })` và `@Get/@Post/@Put/@Patch/@Delete/@Head/@Options/@All(path?)` được export từ `@galaxy-stack/orbit-core` (và `@galaxy-stack/orbit-common`).
+`@Controller(path | { path?, host?, version? })` và `@Get/@Post/@Put/@Patch/@Delete/@Head/@Options/@All(path | { path?, host? })` được export từ `@galaxy-stack/orbit-core` (và `@galaxy-stack/orbit-common`). Mẫu host giới hạn route theo header `Host` khớp; xem [Định tuyến theo Host](#host-based-routing).
 
 ## Tham số Route
 
@@ -118,7 +118,7 @@ export class UsersController {
 
 > Lưu ý: handler chỉ có tham số `@Param`/`@Req`/`@Res` đi theo fast-path đồng bộ, nhưng vẫn nhận `OrbitResponse` hoạt động bình thường (status/header/body đã buffer được gửi khi handler trả `undefined`).
 >
-> Một `OrbitResponse` theo từng request được tạo kể cả khi không có `@Res()`; guard, interceptor và exception filter có thể ghi header qua `context.getResponse().setHeader(name, value)` và các header đó tới được response cuối (kể cả response lỗi).
+> `OrbitResponse` được cấp cho route có enhancer (guard/pipe/interceptor/filter khai toàn cục, ở class hoặc method — inline pipe ở tham số tự nó không tính) kể cả khi không có `@Res()`, và cho handler khai `@Res()`; guard, interceptor và exception filter có thể ghi header qua `context.getResponse().setHeader(name, value)` và các header đó tới được response cuối (kể cả response lỗi). Route tĩnh không enhancer bỏ qua cả context lẫn response controller.
 
 ## Header
 
@@ -183,6 +183,48 @@ listFiles(@Param() params: Record<string, string>) {
 }
 ```
 
-## Định tuyến sub-domain
+## Định tuyến theo Host {#host-based-routing}
 
-`@Controller({ host: 'admin.example.com' })` lưu metadata host (`Reflector.getControllerHost`), nhưng `OrbitFactory`/router hiện chưa lọc route theo header `Host` — mọi route vẫn được phục vụ trên mọi host. Hãy dùng `@HostParam()` để đọc host, hoặc kiểm tra `request.headers.get('host')` trong guard/middleware nếu cần giới hạn.
+Controller và từng route có thể được giới hạn theo mẫu host. Router khớp header `Host` (không phân biệt hoa thường, bỏ qua port) trước khi dispatch, và route không khớp sẽ rơi xuống candidate path kế tiếp — hoặc `404` khi không còn gì khớp.
+
+```typescript
+import { Controller, Get, HostParam } from '@galaxy-stack/orbit-core';
+
+@Controller({ path: 'admin', host: 'admin.example.com' })
+export class AdminController {
+  @Get()
+  dashboard() {
+    return { area: 'admin' };
+  }
+}
+
+@Controller('tenants')
+export class TenantController {
+  // Host cấp method thay thế host của controller cho riêng route này
+  @Get({ path: 'stats', host: ':sub.example.com' })
+  stats(@HostParam('sub') sub: string) {
+    return { tenant: sub };
+  }
+
+  @Get({ path: 'public', host: '*.example.com' })
+  publicInfo() {
+    return { ok: true };
+  }
+}
+```
+
+Mẫu host (một chuỗi mẫu, hoặc mảng mẫu — mảng khớp khi **bất kỳ** mẫu nào khớp):
+
+| Mẫu | Khớp |
+|---|---|
+| `admin.example.com` | Chỉ host chính xác |
+| `:sub.example.com` | Đúng một nhãn trước hậu tố — `acme.example.com` khớp với `sub = 'acme'`; `a.b.example.com` **không** khớp |
+| `*.example.com` | Mọi sub-domain của `example.com`, kể cả host nhiều nhãn (`a.b.example.com`) |
+
+- **`@Controller({ host })`** áp cho mọi route của controller; **`@Get({ path, host })`** (và `@Post`/`@Put`/`@Patch`/`@Delete`/`@Head`/`@Options`/`@All`) chỉ áp cho route đó và **thay thế** host của controller cho route đó (route có host cấp method không truy cập được qua host của controller).
+- Header `Host` được so không phân biệt hoa thường và **bỏ port**; request không có header `Host` sẽ fallback về hostname của URL.
+- **`@HostParam()`** expose tham số host đã khớp: `@HostParam('sub')` trả nhãn `:sub` bắt được (vd. `acme` từ `acme.example.com`), `@HostParam('host')` / `@HostParam()` trả hostname đầy đủ, và `@HostParam('hostname')` trả giá trị header `Host` thô. Không có mẫu host thì fallback cũ vẫn áp dụng (`host` = hostname, `hostname` = header `Host` thô, tên khác = nhãn đầu tiên).
+- Lọc host kết hợp với [API versioning](/vi/guide/versioning) và [global prefix](/vi/guide/versioning#global-prefix): request phải thỏa host, path, method và version trước khi handler chạy.
+- **Khác biệt NestJS:** `:param` của Orbit khớp đúng một nhãn host (`[^.]+`), còn path-to-regexp của Nest cho phép dấu chấm trong `:param` (nên `:sub.example.com` ở Nest có thể bắt `a.b`). Dùng `*.example.com` cho khớp nhiều nhãn.
+
+Xem [@HostParam](/vi/api/param-decorators#hostparam) và [Decorator Controller](/vi/api/controller-decorators#controller).

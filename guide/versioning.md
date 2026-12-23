@@ -3,7 +3,7 @@
 Orbit implements **NestJS-compatible API versioning** for HTTP routes: enable it on the application with `app.enableVersioning()`, then declare versions on controllers (`@Controller({ version })` / class-level `@Version()`) or individual handlers (`@Version()`). The router registers and matches versioned routes for you — URI, header, media-type and custom strategies are supported.
 
 ::: info Package releases vs API versions
-This page covers **API versioning** of your HTTP routes. The version numbers of the Orbit packages themselves (e.g. `@galaxy-stack/orbit-core 0.3.2`) follow the changeset release flow described in [Release & publishing](/guide/architecture#release-publishing) — each package is versioned in the monorepo and published from its standalone `galaxy-orbit/orbit-<name>` repository.
+This page covers **API versioning** of your HTTP routes. The version numbers of the Orbit packages themselves (e.g. `@galaxy-stack/orbit-core 0.4.1`) follow the changeset release flow described in [Release & publishing](/guide/architecture#release-publishing) — each package is versioned in the monorepo and published from its standalone `galaxy-orbit/orbit-<name>` repository.
 :::
 
 ## Quick Start
@@ -136,8 +136,43 @@ Under URI versioning these register as `/v1/users` and `/v2/users`; under header
 - **Header, media-type and custom versioning** keep one path per route; each candidate is filtered by `matchesRequestVersion(requestVersion, routeVersion)`.
 - **Request matching rules** (header/media/custom): unversioned routes and `VERSION_NEUTRAL` pass for any request version (or none); an explicit version requires a supplied request version that matches (intersects for arrays). If the request supplies **no** version, it never falls back to `defaultVersion` — the default is already baked into the route's effective version. An unknown or non-matching version returns **404**.
 - **URI edge cases**: with `defaultVersion: '1'`, controllers declared without any version are promoted to `/v1/...` and the plain path returns 404 (NestJS behaviour). `VERSION_NEUTRAL` stays at the base path — `/neut` answers, `/v1/neut` does not. An empty-string version (`@Version('')`) is treated as unversioned and passes for any request; an empty version array (`@Version([])`) registers no URI paths (404) and, in header/media/custom mode, never matches a request (404).
-- **Middleware**: `app.use(mw, { forRoutes, exclude })` matches both the raw pathname and the version-stripped pathname when URI versioning is active, so `forRoutes(SomeController)` still applies to `/v1/...`; the stripped path is only considered when the raw pathname resolves to a registered route.
-- **Order**: routing resolves path → method → ordered candidates; the first candidate whose path and version match wins. The fallback for param, wildcard and `ALL` routes uses the same version predicate.
+- **Middleware**: `app.use(mw, { forRoutes, exclude })` matches both the raw pathname and the version-stripped pathname when URI versioning is active, so `forRoutes(SomeController)` still applies to `/v1/...`; the stripped path is only considered when the raw pathname resolves to a registered route. Under a global prefix, patterns declared against controller paths (`/users`) also match `/api/users`, while patterns written with the prefix match the raw path.
+- **Order**: routing resolves path → method → ordered candidates; the first candidate whose path, version and (when host-constrained) `Host` match wins. The fallback for param, wildcard and `ALL` routes uses the same version and host predicates. See [Host-based routing](/guide/controllers#host-based-routing).
+
+## Global Prefix
+
+Mount every route under a global path prefix with `app.setGlobalPrefix(prefix, options?)`. The call is chainable (returns the application) and composes with API versioning:
+
+```typescript
+const app = await OrbitFactory.create(AppModule);
+app
+  .setGlobalPrefix('api')
+  .enableVersioning(); // /api/v1/users, /api/v2/users
+await app.listen(3000);
+```
+
+Route composition order follows NestJS: **global prefix → URI version prefix → controller path → method path**. A `@Controller('users')` + `@Get(':id')` with `setGlobalPrefix('api')` and URI version `'1'` is served at `/api/v1/users/:id`. The prefix is normalized: a leading `/` is added when missing and a trailing `/` is stripped, so `'api'`, `'/api'` and `'api/'` are equivalent.
+
+### Excluding Routes
+
+`options.exclude` keeps selected routes at their unprefixed paths. Entries are path strings or `{ path, method }` objects:
+
+```typescript
+import { RequestMethod } from '@galaxy-stack/orbit-core';
+
+app.setGlobalPrefix('api', {
+  exclude: [
+    'health',                                              // GET /health and any method on that path
+    { path: 'metrics', method: RequestMethod.GET },        // GET /metrics only
+    { path: 'webhooks', method: 'POST' },                  // method as a string works too
+  ],
+});
+```
+
+- A plain string excludes every method on that path; `{ path, method }` excludes only that method (a method name string or `RequestMethod` value; an array or `RequestMethod.ALL` excludes all methods).
+- Exclusion paths are matched **without** the global prefix and **without** the URI version prefix, exactly like NestJS: write the controller path as you declared it. With URI versioning enabled, excluding `'health'` on a versioned `@Controller('health')` route keeps it at `/v1/health` (version prefix still applies, global prefix skipped); an unversioned health route stays at `/health`.
+- `getRoutes()` and middleware `forRoutes`/`exclude` reflect the prefix: route paths returned by `getRoutes()` include the global prefix, so devtools, middleware matching and route listings agree with what is actually served. Call `setGlobalPrefix()` before `listen()` — it re-applies the prefix to all registered routes and rebuilds the route index (routes added later through `setRoutes()` are prefixed too, using each route's declared base path).
+- Introspection for tooling: `getGlobalPrefix()` returns the prefix (`''` when unset) and `getGlobalPrefixOptions()` returns `{ exclude?: [...] }` (empty object when unset). Swagger's `createDocument` and `setup(..., { useGlobalPrefix: true })` read these automatically; pass `ignoreGlobalPrefix: true` or an explicit `globalPrefix` to override.
 
 ## Version Neutral
 
@@ -176,8 +211,9 @@ Helper functions `normalizeRequestVersion`, `resolveEffectiveVersion` and `expan
 
 ## NestJS Differences
 
-- **No `setGlobalPrefix()`** — Orbit does not implement a global route prefix; put the prefix in `@Controller('api/users')` or add middleware.
-- **No host-based route filtering** — `@Controller({ host })` is stored as metadata only (enforced in a guard/middleware or via `@HostParam()`), and versioning does not gate on Host.
+- **Host-based routing is supported** — `@Controller({ host })` and `@Get({ path, host })` restrict routes by `Host` header (exact, `:param` and `*` wildcard patterns, case-insensitive, port ignored) and matched host parameters are available through `@HostParam()`. Versioning and host filtering compose: a request must match host, path, method and version. See [Host-based routing](/guide/controllers#host-based-routing).
+- **`setGlobalPrefix()` is supported with `exclude`** — same NestJS composition order (prefix → URI version → controller → method path) and `exclude` accepts strings or `{ path, method }` entries; see [Global Prefix](#global-prefix).
+- **No host filtering inside versioning options** — versioning itself never gates on `Host` (host is a separate routing dimension), and there is no `app.get()` route registration shortcut.
 - **Custom extractor shape** — `extractor(request)` returns a `string`, `string[]`, or `null`/`undefined` (empty values mean "no version").
 - **Media-type parsing is a superset** — Nest's `key: 'v='` form and the legacy `;version=2` / `;version2` forms all parse.
 - **`@Controller` has no `scope` option** — request-scoped controllers follow the scope of their dependencies (see [Dependency Injection](/guide/dependency-injection)); API versions use `version` or `@Version()`.

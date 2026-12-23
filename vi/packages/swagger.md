@@ -30,9 +30,11 @@ SwaggerModule.setup('api-docs', app, document);
 await app.listen(3000);
 ```
 
-`SwaggerModule.createDocument(app, config, options?)` đọc controller từ `app.getRoutes()` (hoặc `app.getControllers()`, `app.controllers`, hoặc container). Truyền `{ include: [UsersController] }` để tài liệu hoá tập con cụ thể, hoặc `{ extraModels: [UserDto] }` để đăng ký schema ngoài phạm vi route.
+`SwaggerModule.createDocument(app, config, options?)` đọc controller từ `app.getRoutes()` (hoặc `app.getControllers()`, `app.controllers`, hoặc container). Truyền `{ include: [UsersController] }` để tài liệu hoá tập con cụ thể, `{ extraModels: [UserDto] }` để đăng ký schema ngoài phạm vi route, hoặc `{ ignoreGlobalPrefix: true }` để bỏ global prefix khỏi path tài liệu.
 
-`SwaggerModule.setup(path, app, document, options?)` phục vụ UI tại `path` và tài liệu JSON tại `options.jsonDocumentUrl ?? path + '/json'`. Nếu app có `app.get(route, handler)` kiểu Nest (OrbitApplication), nó đăng ký trực tiếp hai route; nếu không, nó gắn middleware fetch khớp đường dẫn qua `app.use(...)`. `options`: `{ path?, useGlobalPrefix?, jsonDocumentUrl?, yamlDocumentUrl?, swaggerUiEnabled? }`.
+**Xử lý global prefix:** khi app có `getGlobalPrefix()` (từ `app.setGlobalPrefix(...)`), `createDocument` tự thêm prefix vào mọi path tài liệu — truyền `{ ignoreGlobalPrefix: true }` để tắt, hoặc `{ globalPrefix: 'api' }` để ghi đè tường minh. Metadata route dạng object (`@Controller({ path, host })`, `@Get({ path, host })`) được đọc đúng, nên route theo host được tài liệu hoá tại path của nó.
+
+`SwaggerModule.setup(path, app, document, options?)` phục vụ UI tại `path` và tài liệu JSON tại `options.jsonDocumentUrl ?? path + '/json'`. `OrbitApplication` không có shortcut đăng ký route `app.get(route, handler)` — `app.get(token)` trên Orbit là tra DI, nên app Orbit luôn gắn middleware fetch khớp đường dẫn qua `app.use(...)`; nhánh `app.get(route, handler)` động chỉ áp cho app kiểu Nest (nhận diện bằng `app.get()` mà không có `getRoutes()`). Đăng ký middleware tài liệu trước middleware catch-all; gọi `setup()` sau các middleware `app.use()` khác cần chạy trước. `options`: `{ path?, useGlobalPrefix?, jsonDocumentUrl?, yamlDocumentUrl?, swaggerUiEnabled? }`. Truyền `{ useGlobalPrefix: true }` để mount UI và JSON dưới global prefix của app (vd. `api/api-docs`, `api/api-docs/json`).
 
 Truy cập tài liệu tại: `http://localhost:3000/api-docs`
 

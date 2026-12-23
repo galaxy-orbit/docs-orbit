@@ -50,7 +50,7 @@ export class UserModule {}
 export class PostModule {}
 ```
 
-`ModuleScanner` registers all providers/controllers of every module in one shared container and does **not** isolate providers per module — `exports` mainly marks providers as public (and feeds global modules). Re-exporting a whole module (`exports: [CommonModule]`) is **not supported**; export individual providers (`exports: [CommonService]`).
+`ModuleScanner` registers all providers/controllers of every module in one shared container and does **not** isolate providers per module — `exports` marks providers as public (and feeds global modules, strict boundary validation and devtools graphs). A module can also be listed in `exports` to **re-export** everything it exports; see [Module Re-exporting](#module-re-exporting).
 
 ## Root Module
 
@@ -149,15 +149,31 @@ export class AppModule {}
 
 ## Module Re-exporting
 
-Re-exporting an imported module is not supported by the scanner; export its providers instead:
+An `exports` entry may be a **module class** as well as a provider token. Listing an imported module re-exports its exported providers transitively, so consumers of `CoreModule` can inject everything `CommonModule` exports without importing `CommonModule` themselves:
 
 ```typescript
 @Module({
+  providers: [CommonService],
+  exports: [CommonService],
+})
+export class CommonModule {}
+
+@Module({
   imports: [CommonModule],
-  exports: [CommonService], // not exports: [CommonModule]
+  exports: [CommonModule], // re-exports CommonService transitively
 })
 export class CoreModule {}
+
+@Module({
+  imports: [CoreModule],
+  controllers: [UsersController], // may now inject CommonService
+})
+export class UsersModule {}
 ```
+
+- Re-exports are resolved through the import chain, so `A exports B`, `B exports C` makes `C`'s exported providers visible to importers of `A`.
+- Under `strictModuleBoundaries: true`, a provider may inject tokens exported by a re-exported module exactly like direct `imports` exports; private providers of a re-exported module stay private.
+- Re-exporting does not change the shared runtime container: `exports` still describes visibility metadata (used by boundary validation and global modules), and each token keeps a single shared instance.
 
 ## Forward References
 
@@ -172,7 +188,7 @@ import { forwardRef } from '@galaxy-stack/orbit-core';
 export class UserModule {}
 ```
 
-`forwardRef()` is only handled by `ModuleScanner` in `imports`. For circular provider dependencies (constructors), the container does not support `forwardRef` — split the logic or use a factory/setter to break the cycle.
+`forwardRef()` is handled by `ModuleScanner` in `imports` and by the DI container for **circular provider dependencies** — decorate a constructor parameter with `@Inject(forwardRef(() => OtherService))` (see [Circular Dependencies](/guide/dependency-injection#circular-dependencies)). Truly unresolvable cycles still throw `Circular dependency detected: A -> B -> A`.
 
 ## Module Boundaries
 
@@ -215,5 +231,5 @@ Design notes:
 
 - **Default stays flat.** Without the option, cross-module injection keeps working exactly as before — nothing breaks for existing apps or libraries that rely on shared providers without `exports`.
 - **Validation is a bootstrap check, not a runtime sandbox.** The container still resolves any registered token; strict mode catches unintended cross-module dependencies while the module graph is compiled.
-- `exports` entries that are **modules** are still ignored (only provider tokens are meaningful; re-export the providers instead).
+- `exports` entries that are **modules** re-export that module's exported providers (transitively); private (non-exported) providers never become visible through a re-export.
 - Providers of a global module are registered app-wide, ahead of regular modules.

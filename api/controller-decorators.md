@@ -4,7 +4,7 @@ Decorators for defining controllers and their metadata. All of them are exported
 
 ## @Controller
 
-Mark a class as a controller with an optional route prefix and Host metadata.
+Mark a class as a controller with an optional route prefix, Host pattern and API version.
 
 ```typescript
 import { Controller } from '@galaxy-stack/orbit-core';
@@ -24,7 +24,7 @@ export class ApiUsersController {}
 | Option | Type | Description |
 |--------|------|-------------|
 | `path` | string | Route prefix (optional) |
-| `host` | string \| string[] | Host header metadata. Stored via `Reflector.getControllerHost()`; the router does **not** filter routes by Host yet — enforce it in a guard/middleware or use `@HostParam()`. |
+| `host` | string \| string[] | Host pattern(s) for every route of the controller. The router matches the `Host` header (case-insensitive, port ignored): exact (`admin.example.com`), parameterized (`:sub.example.com` — exactly one label) or wildcard (`*.example.com` — multi-label). Non-matching requests fall through to the next route or `404`. Matched parameters are exposed through `@HostParam()`. |
 | `version` | string \| string[] \| `VERSION_NEUTRAL` | API version(s) for every route in the controller (a handler-level `@Version()` overrides it). Requires `app.enableVersioning()` — see [API Versioning](/guide/versioning). |
 
 `@Controller` has no `scope` option. Request-scoped controllers follow the scope of their dependencies (see [Dependency Injection](/guide/dependency-injection)); API versions are declared with `@Controller({ version })` or `@Version()`.

@@ -20,7 +20,7 @@ features:
 
   - icon: 🧩
     title: Kiến trúc Mô-đun
-    details: Tổ chức mã nguồn với module, controller và provider. Tiêm phụ thuộc đầy đủ với 3 phạm vi — singleton, request, transient — và bong bóng phạm vi.
+    details: Tổ chức mã nguồn với module, controller và provider. Tiêm phụ thuộc đầy đủ với 3 phạm vi — singleton, request, transient — bong bóng phạm vi, vòng tròn DI với forwardRef và re-export module bắc cầu.
 
   - icon: 🎨
     title: Dựa trên Decorator
@@ -28,7 +28,7 @@ features:
 
   - icon: 📡
     title: 6 Giao thức Microservice
-    details: TCP, Redis, NATS, RabbitMQ, Kafka và gRPC — triển khai gốc không cần phụ thuộc bên ngoài.
+    details: TCP, Redis, NATS, RabbitMQ, Kafka và gRPC trên HTTP/2 với định nghĩa protobuf tùy chọn — triển khai gốc không cần phụ thuộc bên ngoài.
 
   - icon: 🔮
     title: Hỗ trợ GraphQL
@@ -40,7 +40,7 @@ features:
 
   - icon: 🔐
     title: Bảo mật tích hợp
-    details: Secure header bật mặc định, xác thực JWT, giới hạn tốc độ, bảo vệ CSRF, làm sạch đầu vào và API key.
+    details: Secure header bật mặc định, xác thực JWT, giới hạn tốc độ với tier có tên/blockDuration/nhóm IPv6, bảo vệ CSRF, làm sạch đầu vào và API key.
 
   - icon: 📊
     title: Khả năng quan sát

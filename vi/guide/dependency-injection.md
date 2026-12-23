@@ -141,7 +141,7 @@ export class RequestLogger {
 }
 ```
 
-- Mỗi yêu cầu HTTP chạy trong scope `AsyncLocalStorage` riêng (`container.runWithRequestScope`), với token `REQUEST` gắn vào Web `Request` hiện tại
+- Mỗi yêu cầu HTTP chạy trong scope `AsyncLocalStorage` riêng (`container.runWithRequestScope`) **khi app có provider scope request/transient** (`container.hasRequestScopedProviders()`) **hoặc route có enhancer** (guard/pipe/interceptor/filter, kể cả inline pipe ở tham số), với token `REQUEST` gắn vào Web `Request` hiện tại; app tĩnh không enhancer bỏ qua cấp phát ALS
 - Một instance mỗi request scope; được giải phóng cùng scope
 - Ngoài request scope, mỗi lần `resolve()` tạo instance mới; resolve token `REQUEST` ngoài request scope ném lỗi mô tả rõ
 - Inject `REQUEST` **không** cần khai báo `@Injectable({ scope: Scope.REQUEST })`: từ `@galaxy-stack/orbit-core 0.3.1`, provider (hoặc controller) inject token `REQUEST` tự động thành request-scoped, nên không thể rò rỉ instance của request đầu sang các request sau
@@ -190,7 +190,37 @@ Controller cũng bong bóng tương tự: controller có constructor phụ thu�
 
 ## Phụ thuộc vòng tròn
 
-`forwardRef()` được module scanner xử lý cho **imports của module**. Container **không** resolve `forwardRef(() => Service)` trong constructor injector — inject forward reference làm phụ thuộc provider sẽ lỗi hoặc nhận chính wrapper. Phụ thuộc vòng tròn giữa provider được báo `Circular dependency detected: A -> B -> A`. Hãy phá vòng bằng factory provider, phụ thuộc `@Optional()`, hoặc service trung gian:
+`forwardRef()` hoạt động cho **imports của module** và cho **phụ thuộc vòng tròn giữa provider** — ở tham số constructor hoặc thuộc tính (property injection): bọc tham chiếu class trong `@Inject(forwardRef(() => OtherService))`. Cả hai provider resolve thành **cùng instance singleton** (`a.b === b && b.a === a`):
+
+```typescript
+import { Inject, Injectable, forwardRef } from '@galaxy-stack/orbit-core';
+
+@Injectable()
+export class UserService {
+  constructor(
+    @Inject(forwardRef(() => PostService)) private posts: PostService,
+  ) {}
+}
+
+@Injectable()
+export class PostService {
+  constructor(
+    @Inject(forwardRef(() => UserService)) private users: UserService,
+  ) {}
+}
+```
+
+Property injection cũng được hỗ trợ — đặt `@Inject(forwardRef(() => OtherService))` trên field và container sẽ gán singleton đã resolve sau khi constructor chạy (chạy được cả hai phía hoặc một phía, self-reference, vòng 3+ provider, alias `useExisting`, factory `inject: [forwardRef(...)]` và provider custom token). `@Optional()` trên property để lại `undefined` khi thiếu dependency, còn `@Inject()` trần trên property suy token từ `design:type`:
+
+```typescript
+@Injectable()
+export class UserService {
+  @Inject(forwardRef(() => PostService)) private posts!: PostService;
+  @Optional() @Inject('FEATURE_FLAGS') private flags?: FeatureFlags;
+}
+```
+
+Chỉ forward reference thực sự mới được xử lý như vậy: vòng lặp không có cạnh `forwardRef()` nào vẫn ném `Circular dependency detected: A -> B -> A` (tên token nếu là token provider) thay vì âm thầm trả instance dựng dở, và `forwardRef()` nằm ngoài vòng lặp không làm vòng lặp resolvable được. `forwardRef` được export từ `@galaxy-stack/orbit-core` (import chuẩn) và từ `@galaxy-stack/orbit-common` (cùng shape). Khi bật `emitDecoratorMetadata`, hãy khai báo tham số constructor vòng tròn là `any`/interface hoặc chỉ tham chiếu class bên trong `forwardRef`, giống NestJS. Với **module** vòng tròn, dùng `imports: [forwardRef(() => PostModule)]`:
 
 ```typescript
 import { forwardRef } from '@galaxy-stack/orbit-core';

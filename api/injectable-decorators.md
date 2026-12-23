@@ -100,13 +100,30 @@ export class ApiService {
 
 ## Forward Reference
 
-`forwardRef()` is resolved by the module scanner for **module imports**. The DI container does **not** resolve `forwardRef(() => Service)` in constructor injectors — injecting a forward reference as a provider dependency fails or produces the wrapper object. Circular provider dependencies are reported as `Circular dependency detected: A -> B -> A`. Break cycles with a factory provider, an `@Optional()` dependency, or a shared third service:
+`forwardRef()` is resolved by the module scanner for **module imports** and by the DI container for **circular provider dependencies**, on a constructor parameter or a class property. Use `@Inject(forwardRef(() => Service))` and both providers resolve to the same singleton instances (`a.b === b && b.a === a`):
 
 ```typescript
-import { forwardRef } from '@galaxy-stack/orbit-core';
+import { Inject, Injectable, forwardRef } from '@galaxy-stack/orbit-core';
 
-@Module({
-  imports: [forwardRef(() => PostModule)],
-})
+@Injectable()
+export class AService {
+  constructor(@Inject(forwardRef(() => BService)) private b: BService) {}
+}
+
+@Injectable()
+export class BService {
+  constructor(@Inject(forwardRef(() => AService)) private a: AService) {}
+}
+
+@Module({ imports: [forwardRef(() => PostModule)] })
 export class UserModule {}
 ```
+
+```typescript
+@Injectable()
+export class AService {
+  @Inject(forwardRef(() => BService)) private b!: BService;
+}
+```
+
+Property injection works both-sided or single-sided (`@Optional()` on a property leaves it `undefined`; bare `@Inject()` infers the token from `design:type`), and `forwardRef()` also works inside factory `inject: [forwardRef(...)]`, `useExisting` aliases and custom token providers. A cycle with no `forwardRef()` edge still throws `Circular dependency detected: A -> B -> A`, and a `forwardRef()` outside the cycle does not make it resolvable. `forwardRef` is exported from both `@galaxy-stack/orbit-core` (canonical) and `@galaxy-stack/orbit-common`.

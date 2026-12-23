@@ -70,7 +70,26 @@ createUser(@Body('address', new ZodValidationPipe(addressSchema)) address: Addre
 }
 ```
 
-Decorator tham số nhận `(data?, ...pipes)` — đối số đầu là tên trường (hoặc dữ liệu tùy chỉnh), nên không hỗ trợ chỉ truyền pipe; luôn truyền tên trường trước (`@Body('address', pipe)`) hoặc dùng `@UsePipes`.
+### Dạng viết tắt của decorator (NestJS v12)
+
+Decorator tham số nhận pipe trực tiếp, với cùng các dạng như NestJS v12:
+
+```typescript
+@Post()
+create(
+  @Body(new ZodValidationPipe(createUserSchema)) body: CreateUserDto,
+  @Body('address', new ZodValidationPipe(addressSchema)) address: Address,
+  @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number,
+) {}
+
+// Object tùy chọn: pipes + schema mang trong metadata tham số
+@Post('typed')
+createTyped(@Body({ pipes: [], schema: createUserSchema }) body: CreateUserDto) {}
+```
+
+Đối số đầu được chuẩn hóa như NestJS: **object tùy chọn** (`{ pipes?, schema? }`) được coi là options; **chuỗi** (hoặc `undefined`/`null`) là tên trường/dữ liệu; **pipe class hoặc instance** được coi là pipe. `@Body(pipe, ...pipes)`, `@Query(pipe)`, `@Param(pipe)`, `@Headers(pipe)`, `@UploadedFile(pipe)` / `@UploadedFiles(pipe)` và `createParamDecorator` theo cùng luật. Tùy chọn `schema` (Standard Schema / object kiểu Zod có `safeParse`) được lưu thành `ParamMetadata.schema`: khi tham số không gắn pipe tường minh, Orbit tự chạy `ValidationPipe` cho nó (dữ liệu sai → 400); khi có pipe gắn kèm, pipe đó nhận `metadata.schema` và tự xác thực (không xác thực hai lần), và `options.schema` tường minh trên pipe vẫn thắng schema của decorator. `@Res({ passthrough: true })` vẫn được hỗ trợ song song với `@Res()` — cả hai đều inject `OrbitResponse`; trả giá trị sẽ serialize và gộp header đã buffer, còn trả `undefined` sẽ gửi response đã buffer (xem [@Res()](/vi/api/param-decorators#res-response)).
+
+Bạn vẫn có thể viết dạng tường minh `(data, ...pipes)` (`@Body(undefined, pipe)` hoặc `@Body('address', pipe)`), và `@UsePipes` vẫn là cách xác thực mọi tham số của handler.
 
 ## Xác thực toàn cục
 
@@ -146,12 +165,13 @@ Khi xác thực thất bại, `ValidationPipe` ném `BadRequestException` (400) 
 ```json
 {
   "statusCode": 400,
-  "message": "email: Định dạng email không hợp lệ; age: Phải ít nhất 18 tuổi",
-  "error": "BadRequest"
+  "message": "email: Định dạng email không hợp lệ; age: Phải ít nhất 18 tuổi"
 }
 ```
 
-Hỗ trợ cả Zod v4 (`error.issues`) và Zod v3 (`error.errors`). Có thể tùy biến bằng `exceptionFactory: (errors: string[]) => new MyException(errors)` trong `ValidationPipe`.
+Pipeline mặc định serialize `HttpException` thành `{ statusCode, message }` — `exception.getResponse()`/`toJSON()` còn có thêm `error` (vd. `"Bad Request"`), exception filter tùy chỉnh có thể đưa vào; không có filter thì response chỉ gồm `statusCode` và `message`.
+
+**Zod 4 và Zod 3:** `ValidationPipe` và `ZodValidationPipe` hoạt động với cả Zod 4 (hiện tại, `^4.6.6`) và Zod 3 (`^3.x`). Trích lỗi đọc `error.issues` và fallback về `error.errors` cũ; API schema duy nhất được dùng là `schema.safeParse`, nên schema Zod 4 (`z.object`, transform, refine và kiểu `z.infer`) xác thực không cần sửa. `@galaxy-stack/orbit-validation` khai báo `zod` là peer tùy chọn hỗ trợ `^3.0.0 || ^4.6.6` — cài major nào tùy dự án. Tùy biến lỗi qua `exceptionFactory: (errors: string[]) => new MyException(errors)` trên `ValidationPipe`.
 
 ## Pipe tích hợp khác
 

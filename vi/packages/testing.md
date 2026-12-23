@@ -246,7 +246,7 @@ const res = await request(app)
 ### Helper snapshot, contract và load
 
 - Snapshot: `SnapshotManager`, `createSnapshotMatcher(testFile, options?)`, `withSnapshots(...)`, `ApiSnapshotTester`.
-- Contract: `defineContract(...)`, `endpoint(...)`, `ContractRegistry`, `ContractValidator`, `ContractTestRunner`, `contractRegistry`, `contractValidator`.
+- Contract: `defineContract(...)`, `endpoint(...)`, `ContractRegistry`, `ContractValidator`, `ContractTestRunner`, `contractRegistry`, `contractValidator`. Phân tích contract hỗ trợ schema **Zod 4** (phụ thuộc hiện tại `zod ^4.6.6`) và vẫn giữ fallback Zod 3, nên `defineContract`/`ContractValidator` suy ra shape từ cả hai major. `validateContract` so cấu trúc, loại và wrapper (không so ràng buộc giá trị); `generateMockFromContract` xử lý string (`'mock-string'`), number (`42`), boolean (`true`), array, đệ quy object và bóc optional/nullable/default — union, literal, enum, record, tuple và kiểu unknown sinh `null`.
 - Load: `loadTest(config)`, `LoadTester`, `LoadTestScenario`, `formatLoadTestResult(result)`, `assertLatency(result, metric, maxMs)`, `assertErrorRate(result, maxRate)`, `assertThroughput(result, minRps)`.
 
 ## Ngữ cảnh thực thi giả lập

@@ -98,7 +98,7 @@ describe('Protected Routes', () => {
 
 ## Database Seeding
 
-`E2ETestingModule.getService(token)` resolves a provider from the running app (via `getContainer().resolve`) and rejects if called before `start()`:
+`E2ETestingModule.getService(token)` resolves a provider from the running app (via `getContainer().resolve`) and rejects if called before `start()` — on a bare `OrbitApplication`, use `app.get(token)` / `app.resolve(token)` (or `app.getContainer().resolve(token)`):
 
 ```typescript
 beforeAll(async () => {
@@ -108,7 +108,7 @@ beforeAll(async () => {
 });
 ```
 
-`OrbitApplication` itself has `getContainer()` (not `getService`); `E2ETestingModule.getService` falls back to `getContainer().resolve(token)`.
+`OrbitApplication` itself has `get(token)` / `resolve(token)` / `getContainer()` (no `getService()`); `E2ETestingModule.getService` falls back to `getContainer().resolve(token)`.
 
 ## Scenario Testing
 

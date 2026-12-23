@@ -98,7 +98,7 @@ describe('Route được bảo vệ', () => {
 
 ## Gieo dữ liệu cơ sở dữ liệu
 
-`E2ETestingModule.getService(token)` resolve provider từ app đang chạy (`OrbitApplication.getService` hoặc `getContainer().resolve`) và reject nếu gọi trước `start()`:
+`E2ETestingModule.getService(token)` resolve provider từ app đang chạy (`getContainer().resolve`) và reject nếu gọi trước `start()` — trên `OrbitApplication` thuần, dùng `app.get(token)` / `app.resolve(token)` (hoặc `app.getContainer().resolve(token)`):
 
 ```typescript
 beforeAll(async () => {
@@ -107,6 +107,8 @@ beforeAll(async () => {
   await seeder.seed();
 });
 ```
+
+`OrbitApplication` có `get(token)` / `resolve(token)` / `getContainer()` (không có `getService()`); `E2ETestingModule.getService` fallback về `getContainer().resolve(token)`.
 
 ## Kiểm thử kịch bản
 

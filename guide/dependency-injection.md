@@ -141,7 +141,7 @@ export class RequestLogger {
 }
 ```
 
-- Every HTTP request runs inside its own `AsyncLocalStorage` scope (`container.runWithRequestScope`), with the `REQUEST` token bound to the current Web `Request`
+- Every HTTP request runs inside its own `AsyncLocalStorage` scope (`container.runWithRequestScope`) **when the app has request/transient-scoped providers** (`container.hasRequestScopedProviders()`) **or the route has enhancers** (guards/pipes/interceptors/filters, including inline parameter pipes), with the `REQUEST` token bound to the current Web `Request`; fully static apps with no enhancers skip the ALS allocation
 - One instance per request scope; garbage collected with the scope
 - Outside a request scope, each `resolve()` creates a fresh instance; resolving the `REQUEST` token outside a request scope throws a descriptive error
 - Injecting `REQUEST` does **not** require `@Injectable({ scope: Scope.REQUEST })`: since `@galaxy-stack/orbit-core 0.3.1` a provider (or controller) that injects the `REQUEST` token is automatically request-scoped, so it can never leak the first request's instance to later ones
@@ -190,7 +190,37 @@ The same bubbling applies to controllers: a controller whose constructor depends
 
 ## Circular Dependencies
 
-`forwardRef()` is resolved by the module scanner for **module imports**. The container does **not** resolve `forwardRef(() => Service)` in constructor injectors — inject a forward reference as a provider dependency and it fails or produces the wrapper object. Circular provider dependencies are reported as `Circular dependency detected: A -> B -> A`. Break cycles with a factory provider, an `@Optional()` dependency, or a shared third service:
+`forwardRef()` works for **module imports** and for **constructor circular provider dependencies**: wrap the class reference in `@Inject(forwardRef(() => OtherService))` on the constructor parameter. Both providers resolve to the **same singleton instances** (`a.b === b && b.a === a`):
+
+```typescript
+import { Inject, Injectable, forwardRef } from '@galaxy-stack/orbit-core';
+
+@Injectable()
+export class UserService {
+  constructor(
+    @Inject(forwardRef(() => PostService)) private posts: PostService,
+  ) {}
+}
+
+@Injectable()
+export class PostService {
+  constructor(
+    @Inject(forwardRef(() => UserService)) private users: UserService,
+  ) {}
+}
+```
+
+Property injection is supported too — put `@Inject(forwardRef(() => OtherService))` on a field and the container assigns the resolved singleton after construction (it works both-sided or single-sided, including self-references, 3+ provider cycles, `useExisting` aliases, factory `inject: [forwardRef(...)]` and custom token providers). `@Optional()` on a property leaves it `undefined` when the dependency is missing, and a bare `@Inject()` on a property infers the token from `design:type`:
+
+```typescript
+@Injectable()
+export class UserService {
+  @Inject(forwardRef(() => PostService)) private posts!: PostService;
+  @Optional() @Inject('FEATURE_FLAGS') private flags?: FeatureFlags;
+}
+```
+
+Only genuine forward references get this treatment: a cycle with no `forwardRef()` edge still throws `Circular dependency detected: A -> B -> A` (token names for token providers) instead of silently returning a half-built instance, and a `forwardRef()` outside the cycle does not make the cycle resolvable. `forwardRef` is exported from `@galaxy-stack/orbit-core` (canonical import) and from `@galaxy-stack/orbit-common` (same shape). With `emitDecoratorMetadata`, type cyclic constructor parameters as `any`/an interface or reference the class only inside `forwardRef`, as in NestJS. For circular **modules**, use `imports: [forwardRef(() => PostModule)]`:
 
 ```typescript
 import { forwardRef } from '@galaxy-stack/orbit-core';

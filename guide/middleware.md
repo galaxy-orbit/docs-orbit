@@ -98,7 +98,7 @@ consumer
   .forRoutes('*');
 ```
 
-`exclude` and `forRoutes` are evaluated against the request pathname and HTTP method before the middleware runs. `exclude` wins over `forRoutes`.
+`exclude` and `forRoutes` are evaluated against the request pathname and HTTP method before the middleware runs. `exclude` wins over `forRoutes`. With `app.setGlobalPrefix(prefix)` set, middleware paths follow the configured routes: `getRoutes()` includes the prefix, so `forRoutes` patterns match the prefixed path (e.g. `/api/users`), and the version-stripped/raw matching rules from [API Versioning](/guide/versioning) still apply.
 
 ## Middleware Order
 

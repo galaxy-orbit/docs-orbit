@@ -1,6 +1,6 @@
 # @galaxy-stack/orbit-microservices-grpc
 
-gRPC transport with HTTP/2 and length-prefixed JSON message framing.
+gRPC transport over real HTTP/2 (`node:http2`) with standard gRPC framing, status codes and optional **protobuf** message serialization (`protoPath`), falling back to JSON payloads when no `.proto` definition is supplied.
 
 ## Installation
 
@@ -12,14 +12,15 @@ bun add @galaxy-stack/orbit-microservices @galaxy-stack/orbit-microservices-grpc
 
 - HTTP/2 via `node:http2` (`createServer` / `createSecureServer`)
 - gRPC message framing (5-byte length-prefixed frames)
-- JSON serialization (protobuf-style framing; payloads are JSON-encoded)
-- Unary and streaming calls
-- Standard gRPC status codes
+- Real protobuf serialization when `protoPath` is provided (`protoLoader` configures parsing; protobufjs); JSON fallback (`application/grpc+json`) otherwise
+- Message types resolved per service/method from the `.proto` service definition
+- `application/grpc+proto` content type, `grpc-status` / `grpc-message`, standard gRPC status codes
+- Unary request/response calls (one request frame, one response frame; `@GrpcStreamMethod` is a metadata alias of `@GrpcMethod`, not a separate wire protocol)
 - TLS with `credentials: { key, cert, ca? }`
 
 ## Proto Definition
 
-The transport does not load `.proto` files at runtime; method paths derive from `package`, service and method names. Keep a `.proto` for your own tooling and match the names:
+Pass `protoPath` (a file path or array of paths) to load `.proto` definitions at startup with protobufjs: request/response message types are resolved per service/method, handlers still receive/return plain JS objects, and frames are protobuf-encoded with `content-type: application/grpc+proto`. Without `protoPath` the transport keeps JSON payloads in gRPC framing (`application/grpc+json`) and method paths derive from `package`, service and method names:
 
 ```protobuf
 // users.proto
@@ -110,6 +111,16 @@ const user = await client.send('UsersService/FindOne', { id: 1 });
 
 There is no `ClientGrpc.getService()` — call `ClientProxy.send(pattern, data)` / `emit(pattern, data)` (or `GrpcClient.send`) with a `'Service/Method'` string or `{ service, method }` object.
 
+## Serializer, errors and exports
+
+Pass `serializer` to bypass protobuf and JSON with your own `GrpcSerializer` (`contentType`, optional `init`/`resolveMethod`, `encode(data, context)`, `decode(bytes, context)`); the transport still owns HTTP/2, the 5-byte gRPC frame codec, headers, trailers and status codes (a serializer only converts message bytes ↔ JS values and may supply canonical paths/streaming flags via `resolveMethod`). `GrpcServer`/`GrpcClient` expose `getSerializer()` and `getContentType()`. Server and client map errors to gRPC statuses: `INVALID_ARGUMENT` (3) for malformed frames/payloads or bad content type, `RESOURCE_EXHAUSTED` (8) for oversized messages, `UNIMPLEMENTED` (12) for unknown methods, compressed frames or streaming RPCs, `INTERNAL` (13) for handler throws and response encode failures. `protobufjs` is a regular dependency (`^8.8.1`); the package declares `sideEffects: ["./dist/index.js", "./src/index.ts"]`.
+
+`GrpcProtoError` (with `code` and optional `grpcStatus`) covers missing/invalid `.proto` files, parse failures, unresolved/ambiguous services, missing methods/types, invalid payloads, oversized messages, invalid frames and streaming RPCs. Errors thrown while binding handlers or loading `.proto` files fail `server.listen()` fast; handler-time protobuf errors map to the matching gRPC status (`INVALID_ARGUMENT`, `INTERNAL`, `RESOURCE_EXHAUSTED`, `UNIMPLEMENTED`).
+
+Loading is available directly too: `loadGrpcProto({ protoPath, protoLoader?, package? })`, `resolveGrpcProtoMethod(definition, service, method, package?)`, `normalizeGrpcProtoPaths`, `normalizeGrpcProtoLoaderOptions`, `frameGrpcMessage`, `unframeGrpcMessage`, `DEFAULT_PROTO_LOADER_OPTIONS`; types `GrpcProtoOptions`, `GrpcProtoDefinition`, `GrpcProtoMethod`, `GrpcProtoLoaderOptions`, `GrpcSerializer`, `GrpcSerializerContext`, `GrpcFrameOptions`, `GrpcProtoErrorCode`, `GrpcLongType`, `GrpcEnumType`, `GrpcBytesType`.
+
+`protoLoader` defaults: `{ keepCase: true, longs: 'String', enums: 'String', defaults: true, oneofs: true, bytes: 'String' }` plus optional `includeDirs`. 64-bit integers decode as strings, enums as names and bytes as base64 unless changed (`longs: 'BigInt' | 'Number'`, `enums: 'Number'`, `bytes: 'Array'`).
+
 ## Options
 
 `GrpcServerOptions` / `GrpcClientOptions`:
@@ -121,7 +132,8 @@ There is no `ClientGrpc.getService()` — call `ClientProxy.send(pattern, data)`
 | `package` | string | `'orbit'` | gRPC package prefix |
 | `insecure` | boolean | `true` | Use plain HTTP/2 (`false` enables TLS) |
 | `credentials` | `{ key, cert, ca? }` | - | TLS key/cert (paths or buffers) |
-| `protoPath` / `protoLoader` | string \| string[] / object | - | Accepted for option compatibility; methods are registered via handlers |
+| `protoPath` / `protoLoader` | string \| string[] / `GrpcProtoLoaderOptions` | - | `.proto` file(s) for real protobuf serialization; `protoLoader` sets parse/conversion options. Omit for the JSON fallback |
+| `serializer` | `GrpcSerializer` | - | Custom message serializer overriding `protoPath` and the JSON fallback |
 | `maxSendMessageLength` | number | `4 MB` | Maximum send message size |
 | `maxReceiveMessageLength` | number | `4 MB` | Maximum receive message size |
 | `requestTimeout` | number | `30000` | Request timeout (ms, client) |

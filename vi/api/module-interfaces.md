@@ -8,17 +8,18 @@ Interface cho cấu hình module, module động, provider và module middleware
 import type { Type, DynamicModule, ForwardReference, InjectionToken } from '@galaxy-stack/orbit-core';
 
 type ModuleImport = Type | DynamicModule | ForwardReference | (() => Type | DynamicModule);
+type ModuleExport = InjectionToken | Provider | DynamicModule | ForwardReference;
 
 interface ModuleMetadata {
   imports?: ModuleImport[];
   controllers?: Type<any>[];
   providers?: Provider[];
-  exports?: Array<InjectionToken | Provider>;
+  exports?: ModuleExport[];
   global?: boolean;
 }
 ```
 
-`imports` nhận class module, object `DynamicModule`, tham chiếu `forwardRef()`, và factory lười `() => Module`. Nhiều module động cùng một class (vd. `forRoot()` + `forFeature()`) đều được biên dịch; class tĩnh dedupe theo metatype và cùng một object `DynamicModule` dedupe theo danh tính. `exports` nhận token provider hoặc object provider; mặc định mọi provider được đăng ký vào một container dùng chung, và `OrbitFactory.create(root, { strictModuleBoundaries: true })` bật kiểm tra ranh giới lúc compile (`ModuleBoundaryError`) — xem [Module](/vi/guide/modules#ranh-gioi-module).
+`imports` nhận class module, object `DynamicModule`, tham chiếu `forwardRef()`, và factory lười `() => Module`. Nhiều module động cùng một class (vd. `forRoot()` + `forFeature()`) đều được biên dịch; class tĩnh dedupe theo metatype và cùng một object `DynamicModule` dedupe theo danh tính. `exports` nhận token provider, object provider, class module, object `DynamicModule` và entry `forwardRef()`. Class module trong `exports` **re-export** các provider được export của module đó một cách bắc cầu (provider riêng tư vẫn riêng tư); mặc định mọi provider được đăng ký vào một container dùng chung, và `OrbitFactory.create(root, { strictModuleBoundaries: true })` bật kiểm tra ranh giới lúc compile (`ModuleBoundaryError`) — xem [Module](/vi/guide/modules#ranh-gioi-module) và [Re-export Module](/vi/guide/modules#re-export-module).
 
 ## DynamicModule
 

@@ -113,7 +113,7 @@ export class ConfigService {}
 
 ### Request Scope
 
-New instance per request scope (the container runs each request inside `container.runWithRequestScope(fn)`, with the request available through the `REQUEST` token):
+New instance per request scope (the container runs each request inside `container.runWithRequestScope(fn)` when the app has request/transient-scoped providers or the route has enhancers, with the request available through the `REQUEST` token):
 
 ```typescript
 import { Injectable, Inject, Scope, REQUEST } from '@galaxy-stack/orbit-core';
@@ -178,4 +178,4 @@ export class UserRepository {
 
 ## Circular Dependencies
 
-`forwardRef()` is resolved by the module scanner for **module imports**. At the provider level the container detects cycles and throws `Circular dependency detected: ...`; move shared logic to a factory provider or a third service instead of `@Inject(forwardRef(() => ...))` in the constructor.
+`forwardRef()` is resolved by the module scanner for **module imports** and by the container for **circular provider dependencies** (constructor parameters or class properties): `@Inject(forwardRef(() => OtherService))` breaks the cycle and both providers receive identical singletons (`a.b === b && b.a === a`). Property injection uses `@Inject(forwardRef(() => OtherService)) field!: OtherService` (with `@Optional()` leaving it `undefined` when missing). Cycles with no `forwardRef()` edge still throw `Circular dependency detected: A -> B -> A`, so a missed `forwardRef()` fails loudly rather than producing a partially constructed provider. `forwardRef` is exported from `@galaxy-stack/orbit-core` (canonical) and `@galaxy-stack/orbit-common`.

@@ -28,15 +28,23 @@ import {
   BadGatewayException,
   ServiceUnavailableException,
   GatewayTimeoutException,
+  RequestTimeoutException,
+  PreconditionFailedException,
+  ImATeapotException,
+  MisdirectedException,
+  LockedException,
+  FailedDependencyException,
+  HttpVersionNotSupportedException,
   HttpException,
 } from '@galaxy-stack/orbit-common';
+import { HttpStatus } from '@galaxy-stack/orbit-common';
 
 throw new NotFoundException('User not found');
 throw new BadRequestException('Invalid input');
 throw new UnauthorizedException();
 ```
 
-All extend `HttpException` (status code + JSON body); `HttpException` itself is re-exported from core too.
+All extend `HttpException` (status code + JSON body) and are re-exported from `@galaxy-stack/orbit-core` too. `HttpStatus` is the NestJS-compatible status-code enum (e.g. `HttpStatus.OK`, `HttpStatus.CREATED`, `HttpStatus.I_AM_A_TEAPOT`), also importable from both packages. `IntrinsicException` marks application-level errors that the default filter does not log.
 
 ## Built-in Pipes
 
@@ -63,7 +71,7 @@ create(@Body('name', TrimPipe) name: string) {
 }
 ```
 
-Parameter decorators take `(data?, ...pipes)`; pass a field name (or `undefined`) before inline pipes. To validate a whole body use `@UsePipes(new ZodValidationPipe(schema, 'body'))` (see [Validation](/guide/validation)).
+Parameter decorators support NestJS v12 shorthand: a field name (`@Body('name', TrimPipe)`), a pipe first (`@Body(new ZodValidationPipe(schema))`), several pipes, or an options bag (`@Body({ pipes, schema })`). The explicit `(data?, ...pipes)` form still works. To validate a whole body use `@UsePipes(new ZodValidationPipe(schema, 'body'))` (see [Validation](/guide/validation)).
 
 ## File Upload
 
@@ -80,11 +88,13 @@ upload(@UploadedFile() file: File) {
 ## Decorators Re-exported by Core
 
 - `Controller`, `Get`, `Post`, `Put`, `Patch`, `Delete`, `Options`, `Head`, `All`, `HttpCode`, `Header`, `Redirect`, `Render`
-- `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `SetMetadata`, `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`
+- `Module`, `Global`, `Injectable`, `Inject`, `Optional`, `SetMetadata`, `UseGuards`, `UsePipes`, `UseInterceptors`, `UseFilters`, `Catch`, `applyDecorators`, `mixin`
 - `Param`, `Query`, `Body`, `Headers`, `Req`, `Request`, `Res`, `Response`, `Ip`, `Session`, `HostParam`, `UploadedFile`, `UploadedFiles`, `createParamDecorator`, `getParamMetadata`, `getRouteParamMetadata`
 - `Transform`, `Trim`, `ToInt`, `ToFloat`, `ToNumber`, `ToBoolean`, `ToDate`, `ToLowerCase`, `ToUpperCase`, `ToArray`, `DefaultValue`, `applyTransforms`
 - `Version`, `VERSION_METADATA`, `VERSION_NEUTRAL`
 - Tokens: `APP_GUARD`, `APP_PIPE`, `APP_INTERCEPTOR`, `APP_FILTER`, `APP_ENHANCER_TOKENS`, `CACHE_MANAGER`, `REQUEST`
+- `HttpStatus`, the exception classes above, `forwardRef`/`isForwardReference` (same shape as core; import `forwardRef` from core canonically)
+- `applyDecorators(...decorators)` composes class/method/property/parameter decorators into one (replacement-aware); `mixin(Class)` applies `@Injectable()` and gives the class a unique name for dynamic-module factories
 
 `SetMetadata` + `Reflector` example:
 
@@ -151,13 +161,16 @@ interface OrbitInterceptor<T = any, R = any> {
 ## Exports
 
 ```typescript
-// Exceptions
+// Exceptions & status codes
 export {
-  HttpException, BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException,
+  HttpException, HttpStatus, IntrinsicException,
+  BadRequestException, UnauthorizedException, ForbiddenException, NotFoundException,
   MethodNotAllowedException, NotAcceptableException, ConflictException, GoneException,
   PayloadTooLargeException, UnsupportedMediaTypeException, UnprocessableEntityException,
   InternalServerErrorException, NotImplementedException, BadGatewayException,
   ServiceUnavailableException, GatewayTimeoutException,
+  RequestTimeoutException, PreconditionFailedException, ImATeapotException, MisdirectedException,
+  LockedException, FailedDependencyException, HttpVersionNotSupportedException,
 };
 
 // Pipes
@@ -182,7 +195,7 @@ export {
 // Tokens & helpers
 export {
   APP_GUARD, APP_PIPE, APP_INTERCEPTOR, APP_FILTER, APP_ENHANCER_TOKENS, CACHE_MANAGER, REQUEST,
-  isAppEnhancerToken, getMetadata, SetMetadata,
+  isAppEnhancerToken, getMetadata, SetMetadata, applyDecorators, mixin,
   buildSecureHeaders, applySecureHeaderRecord, withSecureHeaders,
   Scope, Type, InjectionToken,
 };

@@ -43,7 +43,7 @@ Declares a class as an HTTP controller.
 ```typescript
 @Controller()              // No prefix
 @Controller('users')       // With prefix
-@Controller({ path: 'users', host: 'admin.example.com' }) // host is metadata only
+@Controller({ path: 'users', host: 'admin.example.com' }) // only routed for that Host
 ```
 
 ## Route Decorators
@@ -55,6 +55,7 @@ Declares a class as an HTTP controller.
 @Get('path')              // GET /path
 @Get(':id')               // GET /:id
 @Get('files/*')           // trailing wildcard only
+@Get({ path: 'stats', host: ':sub.example.com' }) // route-level host pattern
 
 @Post()
 @Put()
@@ -274,6 +275,23 @@ class RolesGuard implements CanActivate {
   }
 }
 ```
+
+### applyDecorators / mixin
+
+`applyDecorators(...decorators)` composes class, method, property or parameter decorators into one reusable decorator (NestJS-style; replacement-aware, so a method decorator that returns a new descriptor feeds the next one):
+
+```typescript
+import { applyDecorators, SetMetadata, UseGuards } from '@galaxy-stack/orbit-core';
+
+export const AdminOnly = () =>
+  applyDecorators(SetMetadata('role', 'admin'), UseGuards(RolesGuard));
+
+@Get()
+@AdminOnly()
+adminOnly() {}
+```
+
+`mixin(Class)` applies `@Injectable()` and gives the class a unique name — useful for classes returned from dynamic-module factories (`forRoot()`), where NestJS uses the same helper. Both are exported from `@galaxy-stack/orbit-common` and re-exported by `@galaxy-stack/orbit-core`. `HttpStatus` (NestJS-compatible status enum) is also exported from both packages.
 
 ## Lifecycle
 

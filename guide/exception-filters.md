@@ -28,7 +28,9 @@ findOne(@Param('id') id: string) {
 }
 ```
 
-Available: `BadRequestException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `MethodNotAllowedException` (405), `NotAcceptableException` (406), `ConflictException` (409), `GoneException` (410), `PayloadTooLargeException` (413), `UnsupportedMediaTypeException` (415), `UnprocessableEntityException` (422), `InternalServerErrorException` (500), `NotImplementedException` (501), `BadGatewayException` (502), `ServiceUnavailableException` (503), `GatewayTimeoutException` (504). The `HttpException` constructor is `(response: string | object, status: number)`.
+Available (all importable from both `orbit-common` and `orbit-core`): `BadRequestException` (400), `UnauthorizedException` (401), `ForbiddenException` (403), `NotFoundException` (404), `MethodNotAllowedException` (405), `NotAcceptableException` (406), `RequestTimeoutException` (408), `ConflictException` (409), `GoneException` (410), `PreconditionFailedException` (412), `PayloadTooLargeException` (413), `UnsupportedMediaTypeException` (415), `ImATeapotException` (418), `MisdirectedException` (421), `UnprocessableEntityException` (422), `LockedException` (423), `FailedDependencyException` (424), `InternalServerErrorException` (500), `NotImplementedException` (501), `BadGatewayException` (502), `ServiceUnavailableException` (503), `GatewayTimeoutException` (504), `HttpVersionNotSupportedException` (505). The `HttpException` constructor is `(response: string | object, status: number)`.
+
+`HttpStatus` (NestJS-compatible enum, e.g. `HttpStatus.OK`, `HttpStatus.CREATED`, `HttpStatus.I_AM_A_TEAPOT`) is exported from both packages, so `@HttpCode(HttpStatus.ACCEPTED)` and custom exceptions can avoid magic numbers. `IntrinsicException` (also exported) marks application-level errors that the default filter does not log; `applyDecorators(...)` composes decorators (for example `@Catch(...)` + `@Injectable()` or metadata + guards) into a single reusable decorator.
 
 ## @Catch Matching
 

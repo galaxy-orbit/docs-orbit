@@ -38,6 +38,22 @@ export class UsersController {
 }
 ```
 
+### Path and Host Options
+
+Every HTTP method decorator accepts a string path **or** an options object `{ path?, host? }`. `host` restricts that route to matching `Host` headers (exact, `:param` or `*` wildcard patterns, port ignored; `:param` matches exactly one label, so use `*` for multi-label matches); it overrides a controller-level `@Controller({ host })` for that route:
+
+```typescript
+@Controller('tenants')
+export class TenantController {
+  @Get({ path: 'stats', host: ':sub.example.com' })
+  stats(@HostParam('sub') sub: string) {
+    return { tenant: sub };
+  }
+}
+```
+
+See [Host-based routing](/guide/controllers#host-based-routing) for the matching rules and precedence.
+
 ## Route Parameters and Wildcards
 
 Path parameters use `:name` per segment. A wildcard `*` is supported as the **last** segment only (`/files/*`); mid-segment wildcards such as `ab*cd` are not matched.

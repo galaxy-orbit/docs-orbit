@@ -8,17 +8,18 @@ Interfaces for module configuration, dynamic modules, providers and middleware m
 import type { Type, DynamicModule, ForwardReference, InjectionToken } from '@galaxy-stack/orbit-core';
 
 type ModuleImport = Type | DynamicModule | ForwardReference | (() => Type | DynamicModule);
+type ModuleExport = InjectionToken | Provider | DynamicModule | ForwardReference;
 
 interface ModuleMetadata {
   imports?: ModuleImport[];
   controllers?: Type<any>[];
   providers?: Provider[];
-  exports?: Array<InjectionToken | Provider>;
+  exports?: ModuleExport[];
   global?: boolean;
 }
 ```
 
-`imports` accepts module classes, `DynamicModule` objects, `forwardRef()` references, and lazy factories `() => Module`. Multiple dynamic modules built from the same class (e.g. `forRoot()` + `forFeature()`) each compile; static classes dedupe by metatype and the same `DynamicModule` object dedupes by identity. `exports` accepts provider tokens or provider objects; by default all providers are registered in one shared container, and `OrbitFactory.create(root, { strictModuleBoundaries: true })` enables compile-time boundary validation (`ModuleBoundaryError`) — see [Modules](/guide/modules#module-boundaries).
+`imports` accepts module classes, `DynamicModule` objects, `forwardRef()` references, and lazy factories `() => Module`. Multiple dynamic modules built from the same class (e.g. `forRoot()` + `forFeature()`) each compile; static classes dedupe by metatype and the same `DynamicModule` object dedupes by identity. `exports` accepts provider tokens, provider objects, module classes, `DynamicModule` objects and `forwardRef()` entries. A module class in `exports` **re-exports** that module's exported providers transitively (private providers stay private); by default all providers are registered in one shared container, and `OrbitFactory.create(root, { strictModuleBoundaries: true })` enables compile-time boundary validation (`ModuleBoundaryError`) — see [Modules](/guide/modules#module-boundaries) and [Module Re-exporting](/guide/modules#module-re-exporting).
 
 ## DynamicModule
 

@@ -98,7 +98,7 @@ consumer
   .forRoutes('*');
 ```
 
-`exclude` và `forRoutes` được đánh giá theo pathname và phương thức HTTP trước khi middleware chạy. `exclude` thắng `forRoutes`.
+`exclude` và `forRoutes` được đánh giá theo pathname và phương thức HTTP trước khi middleware chạy. `exclude` thắng `forRoutes`. Khi đặt `app.setGlobalPrefix(prefix)`, đường dẫn middleware đi theo route đã cấu hình: `getRoutes()` gồm prefix, nên mẫu `forRoutes` khớp path có prefix (vd. `/api/users`), và luật khớp raw/đã bỏ version của [Phiên bản API](/vi/guide/versioning) vẫn áp dụng.
 
 ## Thứ tự Middleware
 

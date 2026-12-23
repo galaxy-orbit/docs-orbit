@@ -166,10 +166,18 @@ const server = new RmqServer({
 ```typescript
 import { GrpcServer, GrpcClient } from '@galaxy-stack/orbit-microservices-grpc';
 
-const server = new GrpcServer({ host: '0.0.0.0', port: 50051, package: 'users', insecure: true });
+const server = new GrpcServer({
+  host: '0.0.0.0',
+  port: 50051,
+  package: 'users',
+  protoPath: './proto/users.proto', // protobuf thật; bỏ qua để dùng đóng khung JSON
+  insecure: true,
+});
 server.addHandler('UsersService/FindOne', async (data: { id: number }) => ({ id: data.id }));
-const client = new GrpcClient({ host: 'localhost', port: 50051, package: 'users' });
+const client = new GrpcClient({ host: 'localhost', port: 50051, package: 'users', protoPath: './proto/users.proto' });
 await client.send('UsersService/FindOne', { id: 1 });
 ```
+
+Xem [Giao thức gRPC](/vi/guide/microservices-grpc) cho định nghĩa protobuf, chi tiết HTTP/2 và fallback JSON.
 
 > Không còn `Transport` class hay `createMicroservice`/`connectMicroservice` trên core — hãy dùng `MicroserviceFactory` hoặc trực tiếp lớp server/client của từng gói transport.

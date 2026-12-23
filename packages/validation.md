@@ -2,6 +2,8 @@
 
 Request validation using Zod schemas with transform decorators.
 
+**Zod versions:** supports Zod 4 (current, `^4.6.6`) and Zod 3 (`^3.x`); the optional peer range is `^3.0.0 || ^4.6.6`. Both `ValidationPipe` and `ZodValidationPipe` read `error.issues` (Zod 4) with a fallback to legacy `error.errors`, and only rely on `schema.safeParse`.
+
 ## Installation
 
 ```bash
@@ -34,7 +36,7 @@ export class UsersController {
 }
 ```
 
-`ValidationPipeOptions`: `schema?`, `scope?: ValidationScope | ValidationScope[]` (`'body' | 'query' | 'param' | 'custom'`), `transform?` (default `true`, returns `result.data`), `whitelist?`, `forbidNonWhitelisted?`, `disableErrorMessages?`, `errorHttpStatusCode?`, `exceptionFactory?` (`(errors: string[]) => any`). Validation failures throw `BadRequestException` (400). Falsy values (`undefined`, `null`, `''`, `0`) skip validation when no schema is supplied and return unchanged.
+`ValidationPipeOptions`: `schema?`, `scope?: ValidationScope | ValidationScope[]` (`'body' | 'query' | 'param' | 'custom'`), `transform?` (default `true`, returns `result.data`), `whitelist?`, `forbidNonWhitelisted?`, `disableErrorMessages?`, `errorHttpStatusCode?`, `exceptionFactory?` (`(errors: string[]) => any`). Validation failures throw `BadRequestException` (400). `ValidationPipe` returns any falsy value (`undefined`, `null`, `''`, `0`) unchanged without validating it, even when a schema is attached; `ZodValidationPipe` only passes through `undefined` (so `null`, `''` and `0` are validated and rejected if the schema does not allow them).
 
 ### Scope
 
@@ -85,7 +87,7 @@ export class UsersController {
 }
 ```
 
-`ZodValidationPipe(schema, scope?)` calls `schema.safeParse(value)`, throws `BadRequestException` with formatted `path: message` entries on failure, and returns `result.data`. With `@UsePipes`, pass a scope (`new ZodValidationPipe(schema, 'body')`) so non-body parameters are skipped; to validate one field inline use `@Body('field', new ZodValidationPipe(fieldSchema))` (parameter decorators take `(data?, ...pipes)`, so a pipe-only `@Body(new Pipe())` is not supported). `undefined` values pass through unchanged.
+`ZodValidationPipe(schema, scope?)` calls `schema.safeParse(value)`, throws `BadRequestException` with formatted `path: message` entries on failure, and returns `result.data`. With `@UsePipes`, pass a scope (`new ZodValidationPipe(schema, 'body')`) so non-body parameters are skipped; to validate one field inline use `@Body('field', new ZodValidationPipe(fieldSchema))`. Parameter decorators also support NestJS v12 shorthand: `@Body(new ZodValidationPipe(schema))` (pipe first, no field name), `@Body(pipe, ...pipes)` and `@Body({ pipes, schema })` — the `schema` option is stored in parameter metadata and picked up by validation pipes. `undefined` values pass through unchanged.
 
 ## Transform Decorators
 

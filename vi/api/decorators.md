@@ -43,7 +43,7 @@ Khai báo một class là controller HTTP.
 ```typescript
 @Controller()              // Không có tiền tố
 @Controller('users')       // Với tiền tố
-@Controller({ path: 'users', host: 'admin.example.com' }) // host chỉ là metadata
+@Controller({ path: 'users', host: 'admin.example.com' }) // chỉ route cho Host đó
 ```
 
 ## Decorator Route
@@ -55,6 +55,7 @@ Khai báo một class là controller HTTP.
 @Get('path')              // GET /path
 @Get(':id')               // GET /:id
 @Get('files/*')           // chỉ wildcard ở cuối
+@Get({ path: 'stats', host: ':sub.example.com' }) // mẫu host cấp route
 
 @Post()
 @Put()
@@ -274,6 +275,23 @@ class RolesGuard implements CanActivate {
   }
 }
 ```
+
+### applyDecorators / mixin
+
+`applyDecorators(...decorators)` gộp decorator class, method, property hoặc parameter thành một decorator tái sử dụng (kiểu NestJS; tôn trọng replacement, nên method decorator trả descriptor mới sẽ truyền cho decorator kế tiếp):
+
+```typescript
+import { applyDecorators, SetMetadata, UseGuards } from '@galaxy-stack/orbit-core';
+
+export const AdminOnly = () =>
+  applyDecorators(SetMetadata('role', 'admin'), UseGuards(RolesGuard));
+
+@Get()
+@AdminOnly()
+adminOnly() {}
+```
+
+`mixin(Class)` gắn `@Injectable()` và đặt tên duy nhất cho class — hữu ích cho class trả về từ factory module động (`forRoot()`), nơi NestJS dùng cùng helper. Cả hai được export từ `@galaxy-stack/orbit-common` và được `@galaxy-stack/orbit-core` re-export. `HttpStatus` (enum trạng thái tương thích NestJS) cũng được export từ cả hai package.
 
 ## Vòng đời
 

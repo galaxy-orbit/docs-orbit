@@ -70,7 +70,26 @@ createUser(@Body('address', new ZodValidationPipe(addressSchema)) address: Addre
 }
 ```
 
-Parameter decorators take `(data?, ...pipes)` — the first argument is the field name (or custom data), so a pipe-only argument is not supported; always pass `undefined`/a field name first (`@Body(undefined, pipe)`) or use `@UsePipes`.
+### Decorator Shorthand (NestJS v12)
+
+Parameter decorators accept pipes directly, in the same shapes as NestJS v12:
+
+```typescript
+@Post()
+create(
+  @Body(new ZodValidationPipe(createUserSchema)) body: CreateUserDto,
+  @Body('address', new ZodValidationPipe(addressSchema)) address: Address,
+  @Query('page', new DefaultValuePipe('1'), ParseIntPipe) page: number,
+) {}
+
+// Options object: pipes + a schema carried in parameter metadata
+@Post('typed')
+createTyped(@Body({ pipes: [], schema: createUserSchema }) body: CreateUserDto) {}
+```
+
+The first argument is normalized like NestJS: an **options object** (`{ pipes?, schema? }`) is treated as options; a **string** (or `undefined`/`null`) is the field name/data; a **pipe class or instance** is treated as a pipe. `@Body(pipe, ...pipes)`, `@Query(pipe)`, `@Param(pipe)`, `@Headers(pipe)`, `@UploadedFile(pipe)` / `@UploadedFiles(pipe)` and `createParamDecorator` follow the same rules. The `schema` option (any Standard Schema / Zod-like object with `safeParse`) is stored as `ParamMetadata.schema`: when no explicit pipe is attached to the parameter, Orbit runs it through `ValidationPipe` automatically (invalid input → 400); when a pipe is attached, that pipe receives `metadata.schema` and owns validation (no double validation), and explicit `options.schema` on the pipe still wins over the decorator schema. `@Res({ passthrough: true })` remains supported alongside `@Res()` — both inject the `OrbitResponse` helper; returning a value serializes it and merges buffered headers, returning `undefined` sends the buffered response (see [@Res()](/api/param-decorators#res-response)).
+
+You can still write the explicit `(data, ...pipes)` form (`@Body(undefined, pipe)` or `@Body('address', pipe)`), and `@UsePipes` remains the way to validate every parameter of a handler.
 
 ## Global Validation
 
@@ -146,12 +165,13 @@ On failure `ValidationPipe` throws `BadRequestException` (400) with a message jo
 ```json
 {
   "statusCode": 400,
-  "message": "email: Invalid email; age: Must be at least 18",
-  "error": "BadRequest"
+  "message": "email: Invalid email; age: Must be at least 18"
 }
 ```
 
-Zod v4 (`error.issues`) and Zod v3 (`error.errors`) are both supported. Customize via `exceptionFactory: (errors: string[]) => new MyException(errors)` on `ValidationPipe`.
+The default pipeline serializes an `HttpException` as `{ statusCode, message }` — `exception.getResponse()`/`toJSON()` also carries `error` (e.g. `"Bad Request"`), which a custom exception filter can include; without a filter the response has only `statusCode` and `message`.
+
+**Zod 4 and Zod 3:** `ValidationPipe` and `ZodValidationPipe` work with both Zod 4 (current, `^4.6.6`) and Zod 3 (`^3.x`). Error extraction reads `error.issues` and falls back to the legacy `error.errors`; `schema.safeParse` is the only schema API used, so Zod 4 schemas (including `z.object`, transforms, refinements and `z.infer` types) validate without changes. `@galaxy-stack/orbit-validation` declares `zod` as an optional peer supporting `^3.0.0 || ^4.6.6` — install whichever major your project uses. Customize failures via `exceptionFactory: (errors: string[]) => new MyException(errors)` on `ValidationPipe`.
 
 ## Other Built-in Pipes
 

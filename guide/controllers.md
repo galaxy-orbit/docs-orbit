@@ -36,7 +36,7 @@ export class UserController {
 }
 ```
 
-`@Controller(path | { path?, host? })` and `@Get/@Post/@Put/@Patch/@Delete/@Head/@Options/@All(path?)` are exported from `@galaxy-stack/orbit-core` (and `@galaxy-stack/orbit-common`).
+`@Controller(path | { path?, host?, version? })` and `@Get/@Post/@Put/@Patch/@Delete/@Head/@Options/@All(path | { path?, host? })` are exported from `@galaxy-stack/orbit-core` (and `@galaxy-stack/orbit-common`). Host patterns restrict a route to matching `Host` headers; see [Host-based Routing](#host-based-routing).
 
 ## Route Parameters
 
@@ -118,7 +118,7 @@ export class UsersController {
 
 > Note: handlers whose only parameters are `@Param`/`@Req`/`@Res` take the synchronous fast path, which still receives a working `OrbitResponse` (buffered status/headers/body are sent when the handler returns `undefined`).
 >
-> A per-request `OrbitResponse` is created even without `@Res()`; guards, interceptors and exception filters can write headers through `context.getResponse().setHeader(name, value)` and those headers reach the final response (including error responses).
+> An `OrbitResponse` is allocated for routes with enhancers (global, controller or method guards/pipes/interceptors/filters — inline parameter pipes do not count by themselves) even without `@Res()`, and for handlers that declare `@Res()`; guards, interceptors and exception filters can write headers through `context.getResponse().setHeader(name, value)` and those headers reach the final response (including error responses). Static enhancer-free routes skip both the context and the response controller.
 
 ## Headers
 
@@ -183,6 +183,48 @@ listFiles(@Param() params: Record<string, string>) {
 }
 ```
 
-## Sub-domain Routing
+## Host-based Routing {#host-based-routing}
 
-`@Controller({ host: 'admin.example.com' })` stores host metadata (`Reflector.getControllerHost`), but `OrbitFactory`/the router does not filter routes by the `Host` header yet — every route is served on every host. Use `@HostParam()` to read the host, or check `request.headers.get('host')` in a guard/middleware when you need to restrict access.
+Controllers and individual routes can be restricted to a host pattern. The router matches the request `Host` header (case-insensitive, port ignored) before dispatching, and non-matching routes fall through to the next candidate path — or `404` when nothing matches.
+
+```typescript
+import { Controller, Get, HostParam } from '@galaxy-stack/orbit-core';
+
+@Controller({ path: 'admin', host: 'admin.example.com' })
+export class AdminController {
+  @Get()
+  dashboard() {
+    return { area: 'admin' };
+  }
+}
+
+@Controller('tenants')
+export class TenantController {
+  // Method-level host overrides/adds to the controller host for this route only
+  @Get({ path: 'stats', host: ':sub.example.com' })
+  stats(@HostParam('sub') sub: string) {
+    return { tenant: sub };
+  }
+
+  @Get({ path: 'public', host: '*.example.com' })
+  publicInfo() {
+    return { ok: true };
+  }
+}
+```
+
+Host patterns (a pattern string, or an array of patterns — an array matches when **any** pattern matches):
+
+| Pattern | Matches |
+|---|---|
+| `admin.example.com` | Exact host only |
+| `:sub.example.com` | Exactly one label before the suffix — `acme.example.com` matches with `sub = 'acme'`; `a.b.example.com` does **not** match |
+| `*.example.com` | Any sub-domain of `example.com`, including multi-label hosts (`a.b.example.com`) |
+
+- **`@Controller({ host })`** applies to every route of the controller; **`@Get({ path, host })`** (and `@Post`/`@Put`/`@Patch`/`@Delete`/`@Head`/`@Options`/`@All`) applies to that route only and **replaces** the controller host for it (a route with a method-level host is not reachable through the controller host).
+- The `Host` header is compared case-insensitively and **without the port**; a request without a `Host` header falls back to the request URL hostname.
+- **`@HostParam()`** exposes matched host parameters: `@HostParam('sub')` returns the captured `:sub` label (for example `acme` from `acme.example.com`), `@HostParam('host')` / `@HostParam()` returns the full hostname, and `@HostParam('hostname')` returns the raw `Host` header. Without a host pattern, the existing fallbacks still apply (`host` = hostname, `hostname` = raw `Host` header, any other name = first label).
+- Host filtering composes with [API versioning](/guide/versioning) and [global prefixes](/guide/versioning#global-prefix): a request must satisfy host, path, method and version before a handler runs.
+- **NestJS difference:** Orbit's `:param` matches exactly one host label (`[^.]+`), whereas Nest's path-to-regexp allows dots inside `:param` (so `:sub.example.com` could capture `a.b` there). Use `*.example.com` for multi-label matches.
+
+See [@HostParam](/api/param-decorators#hostparam) and [Controller Decorators](/api/controller-decorators#controller).

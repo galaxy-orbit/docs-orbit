@@ -246,7 +246,7 @@ const res = await request(app)
 ### Snapshot, contract and load helpers
 
 - Snapshots: `SnapshotManager`, `createSnapshotMatcher(testFile, options?)`, `withSnapshots(...)`, `ApiSnapshotTester`.
-- Contracts: `defineContract(...)`, `endpoint(...)`, `ContractRegistry`, `ContractValidator`, `ContractTestRunner`, `contractRegistry`, `contractValidator`.
+- Contracts: `defineContract(...)`, `endpoint(...)`, `ContractRegistry`, `ContractValidator`, `ContractTestRunner`, `contractRegistry`, `contractValidator`. Contract introspection supports **Zod 4** schemas (current dependency `zod ^4.6.6`) and keeps a Zod 3 fallback, so `defineContract`/`ContractValidator` can derive shapes from either major. `validateContract` compares structure, kinds and wrappers (not value constraints); `generateMockFromContract` handles string (`'mock-string'`), number (`42`), boolean (`true`), array, object recursion and optional/nullable/default unwrapping — unions, literals, enums, records, tuples and unknown types generate `null`.
 - Load: `loadTest(config)`, `LoadTester`, `LoadTestScenario`, `formatLoadTestResult(result)`, `assertLatency(result, metric, maxMs)`, `assertErrorRate(result, maxRate)`, `assertThroughput(result, minRps)`.
 
 ## Execution Context Mock

@@ -45,16 +45,16 @@ class UserController {
 
 ### Bộ tính năng
 
-- **Core**: Module, Controller, Provider, Container DI (scope singleton/request/transient, bong bóng phạm vi), enhancer toàn cục (`APP_*` và `useGlobal*`)
+- **Core**: Module với re-export bắc cầu (`exports: [OtherModule]`), Controller, Provider, Container DI (scope singleton/request/transient, bong bóng phạm vi, `forwardRef()` cho vòng tròn ở constructor và property), enhancer toàn cục (`APP_*` và `useGlobal*`), `app.get(token)`/`app.resolve(token)`
 - **Pipeline**: Middleware, Guard, Pipe, Interceptor, Exception Filter (dựa trên Promise, khớp `@Catch(...types)`)
-- **HTTP**: Decorator route/tham số gồm `@HostParam`, `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static asset, CORS, secure header mặc định
-- **Xác thực**: Zod qua `ValidationPipe` / `ZodValidationPipe` và decorator transform; suy dẫn DTO qua `@galaxy-stack/orbit-mapped-types`
+- **HTTP**: Decorator route/tham số gồm định tuyến theo host (`@Controller({ host })`, `@Get({ path, host })`, `@HostParam`), `@UploadedFile(s)`, `@Session`, `@Res()` response controller, `@Redirect`, `@Render`, `@Header`, `@HttpCode`, static asset, CORS, secure header mặc định; `app.setGlobalPrefix(prefix, { exclude })` và dạng viết tắt decorator tham số NestJS v12 (`@Body(pipe)`, `@Body({ pipes, schema })`)
+- **Xác thực**: Zod (v4 hoặc v3) qua `ValidationPipe` / `ZodValidationPipe` và decorator transform; suy dẫn DTO qua `@galaxy-stack/orbit-mapped-types`
 - **CQRS**: `@galaxy-stack/orbit-cqrs` — CommandBus/QueryBus/EventBus, EventPublisher, AggregateRoot, `@Saga()` + `ofType()` (luồng sự kiện RxJS; bus command/query async/await)
 - **GraphQL**: Schema code-first, DataLoader, subscription, Federation v2
 - **Cơ sở dữ liệu**: Tích hợp Drizzle ORM với mẫu Repository, transaction và migration
-- **Microservices**: 6 transport (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC) triển khai gốc
+- **Microservices**: 6 transport (TCP, Redis, NATS, RabbitMQ, Kafka, gRPC trên HTTP/2 với định nghĩa protobuf `.proto` tùy chọn và fallback JSON) triển khai gốc
 - **WebSocket**: Gateway với `@SubscribeMessage`, `@WebSocketServer`, hook vòng đời
-- **Bảo mật**: Xác thực JWT, rate limit (bộ nhớ/Redis), header kiểu Helmet, CSRF, làm sạch, API key
+- **Bảo mật**: Xác thực JWT, rate limit (`@galaxy-stack/orbit-throttler`: tier có tên, chặn `blockDuration`, nhóm subnet IPv6, module options dạng mảng/async; storage bộ nhớ/Redis), header kiểu Helmet, CSRF, làm sạch, API key
 - **Khả năng quan sát**: Tracing, metric Prometheus, log có cấu trúc, health check
 - **DevTools**: CLI, tiện ích VS Code, MCP server cho AI agent, devtools dashboard + dashboard React, docs playground/SDK generator
 
@@ -90,7 +90,10 @@ Module được compile vào một container DI dùng chung theo mặc định; 
 | WebSocket | ✅ | ✅ |
 | CLI / MCP | ✅ (CLI chỉ Bun, MCP stdio, skill) | ✅ Nest CLI |
 | CQRS | ✅ (@Saga() + ofType()) | ✅ (@nestjs/cqrs) |
-| Versioning | ✅ (`enableVersioning()`: URI/Header/Media-type/Custom) | ✅ |
+| Versioning & prefix | ✅ (`enableVersioning()`: URI/Header/Media-type/Custom; `setGlobalPrefix(prefix, { exclude })`) | ✅ |
+| Định tuyến theo host | ✅ (`@Controller({ host })`, `@Get({ path, host })`, `@HostParam`; `:param` khớp một nhãn) | ✅ |
+| Vòng tròn DI | ✅ (`@Inject(forwardRef(() => X))` ở constructor và property) | ✅ |
+| Viết tắt decorator tham số | ✅ (`@Body(pipe)`, `@Body({ pipes, schema })`) | ✅ (v12) |
 | Phụ thuộc ngoài | Tối thiểu | Nhiều |
 
 ## Yêu cầu
